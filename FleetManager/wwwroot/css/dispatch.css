@@ -1,0 +1,117 @@
+/* Dispatch & Ticket Management — JCK Logistics (steel-blue accent). */
+:root{--dsp:#14314f;--dsp2:#2f6fb3;--dsp-l:#e9f1fa;--dsp-line:#d7e2ee;--dsp-ok:#18864b;--dsp-warn:#d68124;--dsp-red:#c33d3d;--dsp-muted:#6b7785}
+
+/* ---- Admin layout ------------------------------------------------------ */
+.dsp-main{padding:24px 30px 60px;max-width:1200px}
+.dsp-crumb{font:700 11px/1 Segoe UI;letter-spacing:.12em;color:var(--dsp-muted);text-transform:uppercase}
+.dsp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.dsp-head h1{margin:6px 0 2px;font-size:26px;color:var(--dsp)}
+.dsp-head p{margin:0;color:var(--dsp-muted);font-size:14px}
+.dsp-back{display:inline-block;margin-top:22px;color:var(--dsp2);text-decoration:none;font-weight:700;font-size:13px}
+.dsp-back:hover{text-decoration:underline}
+.dsp-muted{color:var(--dsp-muted);font-size:13px}
+.dsp-hint{color:var(--dsp-muted);font-size:12px;margin:8px 0 0}
+
+.btn{border:1px solid var(--dsp-line);border-radius:9px;background:#fff;color:var(--dsp);padding:9px 14px;font-weight:700;cursor:pointer}
+.btn:hover{background:#f3f8fd}
+.btn.primary{background:var(--dsp2);border-color:var(--dsp2);color:#fff}
+.btn.primary:hover{background:#275f9b}
+
+.dsp-smsnote{background:#fff7ec;border:1px solid #f0d9b6;color:#8a5a12;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+
+/* tabs */
+.dsp-tabs{display:flex;gap:6px;border-bottom:2px solid var(--dsp-line);margin-bottom:14px}
+.dsp-tab{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:10px 14px;font-weight:700;color:var(--dsp-muted);cursor:pointer}
+.dsp-tab.active{color:var(--dsp);border-bottom-color:var(--dsp2)}
+
+/* toolbar */
+.dsp-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.dsp-toolbar label{font-size:12px;color:var(--dsp-muted);display:inline-flex;gap:6px;align-items:center}
+.dsp-toolbar select,.dsp-toolbar input{border:1px solid var(--dsp-line);border-radius:8px;padding:8px 10px;background:#fff}
+.dsp-toolbar input[type=search]{min-width:220px}
+
+/* table */
+.dsp-tablewrap{background:#fff;border:1px solid var(--dsp-line);border-radius:12px;overflow:auto}
+.dsp-table{width:100%;border-collapse:collapse;font-size:13px}
+.dsp-table th,.dsp-table td{padding:10px 12px;border-bottom:1px solid #eef3f8;text-align:left;white-space:nowrap}
+.dsp-table thead th{background:var(--dsp);color:#fff;position:sticky;top:0}
+.dsp-table tbody tr:hover{background:var(--dsp-l)}
+.dsp-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.dsp-ono{font-weight:700;color:var(--dsp)}
+.dsp-row-actions{display:flex;gap:6px}
+.dsp-row-actions button{padding:5px 9px;font-size:12px}
+
+/* status pill */
+.dsp-pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
+.dsp-pill.assigned{background:#eef2f7;color:#41526b}
+.dsp-pill.accepted{background:#e7f0fb;color:#275f9b}
+.dsp-pill.progress{background:#fff2dd;color:#8a5a12}
+.dsp-pill.completed{background:#e3f4ea;color:#157a43}
+.dsp-pill.cancelled{background:#fdecec;color:#a52129}
+.dsp-pill.captured{background:#eef2f7;color:#41526b}
+.dsp-pill.approved{background:#e3f4ea;color:#157a43}
+.dsp-pill.rejected{background:#fdecec;color:#a52129}
+
+/* dialogs / forms */
+.dsp-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dsp-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:#41526b}
+.dsp-form .col-2{grid-column:1 / -1}
+.dsp-form input,.dsp-form select,.dsp-form textarea{border:1px solid var(--dsp-line);border-radius:8px;padding:9px 10px;font-weight:400;font-size:14px}
+.dsp-form input.invalid,.dsp-form select.invalid{border-color:var(--dsp-red);background:#fff6f5}
+.dsp-check{flex-direction:row!important;align-items:center;gap:8px}
+.dsp-check input{width:auto}
+
+/* order detail */
+.dsp-detail{max-width:720px;width:92vw}
+.dsp-detail-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.dsp-detail-head h3{margin:0;color:var(--dsp)}
+.dsp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;margin:10px 0 4px;font-size:13px}
+.dsp-grid div span{display:block;color:var(--dsp-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.dsp-grid div b{font-weight:700;color:var(--text)}
+.dsp-totals{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.dsp-stat{flex:1 1 120px;background:var(--dsp-l);border-radius:10px;padding:10px 12px}
+.dsp-stat span{display:block;font-size:11px;color:var(--dsp-muted);text-transform:uppercase}
+.dsp-stat b{font-size:20px;color:var(--dsp)}
+.dsp-link-row{display:flex;gap:8px;align-items:center;background:#f6f9fc;border:1px solid var(--dsp-line);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:12px}
+.dsp-link-row code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsp2)}
+.dsp-det-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+
+/* ---- Driver mobile page ------------------------------------------------ */
+.drv-body{margin:0;background:#eef2f7;color:#1d2733;font-family:Segoe UI,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.drv-wrap{max-width:460px;margin:0 auto;min-height:100vh;background:#f7fafd;box-shadow:0 0 40px #0b1a2a1a}
+.drv-top{display:flex;align-items:center;gap:12px;background:var(--dsp);color:#fff;padding:14px 18px;padding-top:max(14px,env(safe-area-inset-top))}
+.drv-top img{height:40px;border-radius:8px;background:#fff;padding:3px 6px}
+.drv-top strong{display:block;font-size:16px}
+.drv-top span{font-size:12px;color:#aec6e3}
+.drv-main{padding:16px 16px 40px}
+.drv-loading,.drv-error{text-align:center;color:var(--dsp-muted);padding:40px 10px}
+.drv-card{background:#fff;border:1px solid var(--dsp-line);border-radius:14px;padding:16px;margin-bottom:14px}
+.drv-card h2{margin:0 0 2px;font-size:20px;color:var(--dsp)}
+.drv-route{font-size:15px;font-weight:700;margin:6px 0}
+.drv-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:10px;font-size:13px}
+.drv-meta span{display:block;color:var(--dsp-muted);font-size:11px;text-transform:uppercase}
+.drv-badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;margin-top:6px}
+.drv-instr{background:#fff7ec;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+.drv-big{display:block;width:100%;border:0;border-radius:12px;padding:16px;font-size:17px;font-weight:800;cursor:pointer;margin-top:12px}
+.drv-big.go{background:var(--dsp-ok);color:#fff}
+.drv-big.photo{background:var(--dsp2);color:#fff}
+.drv-big.done{background:var(--dsp);color:#fff}
+.drv-big.ghost{background:#fff;color:var(--dsp);border:1px solid var(--dsp-line)}
+.drv-big:disabled{opacity:.5}
+.drv-sec-title{font-size:13px;font-weight:700;color:var(--dsp-muted);text-transform:uppercase;letter-spacing:.06em;margin:18px 2px 6px}
+.drv-load{background:#fff;border:1px solid var(--dsp-line);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.drv-load b{color:var(--dsp)}
+.drv-load small{color:var(--dsp-muted);display:block}
+.drv-form label{display:block;font-size:13px;font-weight:700;color:#41526b;margin:10px 0 4px}
+.drv-form input{width:100%;border:1px solid var(--dsp-line);border-radius:10px;padding:13px;font-size:16px}
+.drv-form input.invalid{border-color:var(--dsp-red);background:#fff6f5}
+.drv-calc{background:var(--dsp-l);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px;color:var(--dsp)}
+.drv-thumb{max-width:100%;border-radius:10px;margin-top:10px;border:1px solid var(--dsp-line)}
+.drv-photo-in{display:none}
+
+/* shared toast already in fleet.css on admin page; define for driver page too */
+.drv-body .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#17324d;color:#fff;padding:12px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90vw;text-align:center}
+.drv-body .toast.show{opacity:1}
+.drv-body .toast.error{background:var(--dsp-red)}
+
+@media(max-width:860px){.dsp-main{padding:58px 16px 50px}.dsp-form,.dsp-grid{grid-template-columns:1fr}}

@@ -15,6 +15,8 @@ public class AppUser
     public bool CanQuotes { get; set; }
     /// <summary>Non-admin access to the MaterialIQ module (per-module permission).</summary>
     public bool CanMaterialiq { get; set; }
+    /// <summary>Non-admin access to the Dispatch module (per-module permission).</summary>
+    public bool CanDispatch { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime? CreatedAt { get; set; }
     public string? CreatedBy { get; set; }
@@ -37,6 +39,8 @@ public class AppUserRequest
     public bool CanQuotes { get; set; }
     /// <summary>Grants access to the MaterialIQ module without making the user an admin.</summary>
     public bool CanMaterialiq { get; set; }
+    /// <summary>Grants access to the Dispatch module without making the user an admin.</summary>
+    public bool CanDispatch { get; set; }
     /// <summary>Required on create; on edit, only changes the password when non-empty.</summary>
     public string? Password { get; set; }
 }
@@ -92,4 +96,6 @@ public class SessionUser
     public bool CanQuotes { get; set; }
     /// <summary>True for admins or users granted the MaterialIQ module.</summary>
     public bool CanMaterialiq { get; set; }
+    /// <summary>True for admins or users granted the Dispatch module.</summary>
+    public bool CanDispatch { get; set; }
 }

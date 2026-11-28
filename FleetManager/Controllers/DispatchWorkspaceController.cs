@@ -1,0 +1,97 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FleetManager.Models;
+using FleetManager.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Npgsql;
+
+namespace FleetManager.Controllers;
+
+[Authorize(Policy="Dispatch")]
+[ApiController]
+[Route("api/dispatch/workspace")]
+public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServicioSms sms,IServicioCorreo email,IWebHostEnvironment env,ILogger<DispatchWorkspaceController> logger):Controller
+{
+    string U()=>User.Usuario()?.Username??"unknown";
+    async Task<IActionResult> Run(Func<Task<object?>> action)
+    {
+        try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
+        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql after db/dispatch_esquema.sql."});}
+        catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
+        catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
+    }
+    [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
+    [HttpGet("config")]public IActionResult Config([FromServices]IConfiguration config)=>Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});
+    [HttpPost("project")] public Task<IActionResult> Project([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveProject(req,U(),HttpContext.Ip(),ct));
+    [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
+    [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("job/{order:long}")]public Task<IActionResult> Job(long order,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(order,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("review")]public Task<IActionResult> Review([FromBody]WorkspaceReview req,CancellationToken ct)=>Run(async()=>await repo.Review(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> Ticket([FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,U(),HttpContext.Ip(),ct));
+    [HttpGet("timeline")]public Task<IActionResult> Timeline(long? project,long? order,long? job,CancellationToken ct)=>Run(async()=>await repo.Timeline(project,order,job,ct));
+    [HttpGet("messages/{order:long}")]public Task<IActionResult> Messages(long order,long? job,CancellationToken ct)=>Run(async()=>await repo.Messages(order,job,ct));
+    [HttpPost("message")]public Task<IActionResult> Message([FromBody]WorkspaceMessage req,CancellationToken ct)=>Run(async()=>{
+        if(req.SendSms&&!sms.Configurado)return Resultado.Mal("SMS is not configured. Uncheck Send SMS to save an in-app message.");
+        var result=await repo.Message(req,U(),HttpContext.Ip(),ct);if(!result.Ok||!req.SendSms)return result;
+        var state=await repo.State(ct);var jobs=state["jobs"]!.AsArray().OfType<JsonObject>().Where(j=>(long?)j["orderId"]==req.OrderId&&(req.JobId==null||(long?)j["id"]==req.JobId)&&j["status"]?.ToString()!="Cancelled").ToArray();
+        var sent=0;var failed=0;var errors=new List<string>();foreach(var job in jobs){try{var response=await sms.EnviarAsync(job["driverPhone"]!.ToString(),req.Body,ct);if(response.Ok)sent++;else{failed++;errors.Add(response.Error??"Provider rejected the message.");}}catch(Exception e)when(e is not OperationCanceledException){logger.LogWarning(e,"Dispatch SMS failed");failed++;errors.Add("SMS provider could not be reached.");}}
+        var details=string.Join("; ",errors.Distinct().Take(3));var delivery=$"SMS: {sent} accepted, {failed} failed"+(details.Length>0?" · "+details:"");
+        var id=(long)result.Datos!.GetType().GetProperty("id")!.GetValue(result.Datos)!;await repo.SmsDelivery(id,delivery,ct);return Resultado.Bien("Message saved. "+delivery);
+    });
+    [HttpGet("track/{job:long}")]public Task<IActionResult> Track(long job,CancellationToken ct)=>Run(async()=>await repo.Track(job,ct));
+    [HttpGet("tracking/{job:long}")]public Task<IActionResult> Tracking(long job,CancellationToken ct)=>Run(async()=>await repo.Tracking(job,ct));
+    [HttpGet("tracking/{job:long}/export")]public async Task<IActionResult> TrackingExport(long job,CancellationToken ct){
+        var report=await repo.Tracking(job,ct);var zone=TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows()?"Central Standard Time":"America/Chicago");
+        string Stamp(DateTimeOffset at)=>TimeZoneInfo.ConvertTime(at,zone).ToString("MM/dd/yyyy hh:mm:ss tt",System.Globalization.CultureInfo.InvariantCulture);
+        JsonElement[] Row(params object?[] values)=>values.Select(x=>JsonSerializer.SerializeToElement(x)).ToArray();
+        var sheets=new List<MaterialIqExcel.Sheet>{new("Geofence events",["Job","Event ID","Zone","Event","US Central time","Dwell seconds"],report.Events.Select(e=>Row(job,e.Id,e.Zone,e.Type,Stamp(e.At),e.DwellSeconds)).ToArray()),
+            new("GPS coverage",["Job","Samples","Rejected samples","Coverage gaps or route changes","Observed seconds","Stationary seconds","Observed distance meters"],[Row(job,report.Samples,report.RejectedSamples,report.Gaps,report.CoveredSeconds,report.StationarySeconds,report.DistanceMeters)])};
+        foreach(var (name,trips) in new[]{("Outbound travel",report.OutboundTrips),("Return travel",report.ReturnTrips),("Completed cycles",report.Cycles)})sheets.Add(new(name,["Job","Start US Central","End US Central","Seconds"],trips.Select(t=>Row(job,Stamp(t.Start),Stamp(t.End),t.Seconds)).ToArray()));
+        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"JCK-GPS-job-{job}.xlsx");
+    }
+    [AllowAnonymous][HttpPost("mobile/{token}/locations")]public Task<IActionResult> Locations(string token,[FromBody]WorkspaceLocation[] points,CancellationToken ct)=>Run(async()=>await repo.Locations(token,points,ct));
+    [HttpPost("email-digest")]public Task<IActionResult> EmailDigest([FromBody]WorkspaceDigest req,CancellationToken ct)=>Run(async()=>{
+        if(!email.Configurado)return Resultado.Mal("Email is not configured on the server. Download the digest or open an email draft instead.");
+        if(req.To==null||req.To.Length is <1 or >20||req.To.Any(x=>!System.Net.Mail.MailAddress.TryCreate(x,out var a)||a.Address!=x||x.Length>254))return Resultado.Mal("Enter 1–20 valid recipient email addresses.");
+        var state=await repo.State(ct);var order=state["orders"]!.AsArray().OfType<JsonObject>().FirstOrDefault(x=>(long?)x["id"]==req.OrderId);if(order==null)return Resultado.Mal("Order not found.");
+        var tickets=state["tickets"]!.AsArray().OfType<JsonObject>().Where(t=>(long?)t["orderId"]==req.OrderId).ToArray();
+        string T(string k)=>order[k]?.ToString()??"—";
+        var plain=$"JCK Logistics · Load digest {T("orderNo")}\nCustomer: {T("customer")}\nProject: {T("name")}\nService date: {DateOnly.Parse(T("serviceDate")).ToString("MM/dd/yyyy",System.Globalization.CultureInfo.InvariantCulture)}\n{T("pickup")} → {T("delivery")}\nApproved delivered tons: {T("approvedTons")}\n\n"+string.Join("\n",tickets.Select(t=>$"Ticket {t["ticketNumber"]}: {t["netTons"]} tons · {t["status"]}"));
+        var workbook=await Export("all",req.OrderId,ct) as FileContentResult;
+        var sent=await email.EnviarAsync(req.To,[],[],"JCK Load digest "+T("orderNo"),"<pre>"+System.Net.WebUtility.HtmlEncode(plain)+"</pre>",plain,ct,workbook==null?null:[new AdjuntoCorreo(workbook.FileDownloadName,workbook.FileContents,workbook.ContentType)]);
+        await repo.RecordEmail(req.OrderId,req.To,sent.ok,U(),HttpContext.Ip(),ct);return sent.ok?Resultado.Bien("Load digest emailed with the Excel workbook attached."):Resultado.Mal("Email was not sent. "+sent.error);
+    });
+    [HttpGet("files")]public async Task<IActionResult> Files(long? order,long? job,CancellationToken ct)
+    {
+        if(order==null&&job==null)return BadRequest();var photos=await repo.Photos(order,job,null,ct);if(photos.Count==0)return NotFound(new{mensaje="No original ticket photos recorded."});
+        using var memory=new MemoryStream();using(var zip=new ZipArchive(memory,ZipArchiveMode.Create,true)){foreach(var p in photos){var extension=p.Mime=="image/png"?"png":p.Mime=="image/webp"?"webp":"jpg";var entry=zip.CreateEntry($"ticket-{p.Id}.{extension}");await using var output=entry.Open();await output.WriteAsync(p.Bytes,ct);}}
+        return File(memory.ToArray(),"application/zip",$"JCK-files-{order??job}.zip");
+    }
+    [HttpGet("export")]public async Task<IActionResult> Export(string scope="all",long? order=null,CancellationToken ct=default)
+    {
+        var s=await repo.State(ct);var sheets=new List<MaterialIqExcel.Sheet>();
+        void Add(string title,string key,string[] fields,string[] headers){var rows=s[key]!.AsArray().OfType<JsonObject>().Where(x=>order==null||key=="orders"&&(long?)x["id"]==order||key!="orders"&&(long?)x["orderId"]==order).Select(x=>fields.Select(k=>JsonSerializer.SerializeToElement(x[k])).ToArray()).ToArray();sheets.Add(new(title,headers,rows));}
+        if(scope is "projects" or "all")Add("Projects","projects",["id","customer","name","status","orderCount","completedJobs","ticketCount","deliveredTons","customerRate","vendorRate","driverRate"],["Project ID","Customer","Project","Status","Orders","Completed jobs","Tickets","Approved delivered tons","Customer rate USD","Vendor rate USD","Driver rate USD"]);
+        if(scope!="projects"){
+            Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","vendorRate","driverRate","rateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Vendor rate USD","Driver rate USD","Rate unit"]);
+            Add("Jobs","jobs",["id","orderId","driverName","vendor","truck","trailer","status","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order ID","Driver","Vendor","Truck","Trailer","Status","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
+            Add("Tickets","tickets",["id","orderId","jobId","ticketNumber","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket ID","Order ID","Job ID","Ticket number","Load","Truck","Net tons","Status","Original photo","Captured at"]);
+        }
+        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);
+        return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"JCK-Dispatch-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
+    }
+    [HttpGet("stream")]public async Task Stream(CancellationToken ct)
+    {
+        Response.ContentType="text/event-stream";Response.Headers.CacheControl="no-cache";
+        var last=-1L;while(!ct.IsCancellationRequested){var next=await repo.Revision(ct);await Response.WriteAsync(next!=last?$"event: change\ndata: {next}\n\n":": heartbeat\n\n",ct);await Response.Body.FlushAsync(ct);last=next;await Task.Delay(TimeSpan.FromSeconds(5),ct);}
+    }
+    [AllowAnonymous][HttpGet("/dispatch-driver/{token}")]public IActionResult Driver(string token){ViewData["Token"]=token;return View("~/Views/Dispatch/MobileJob.cshtml");}
+    [AllowAnonymous][HttpGet("mobile/{token}")]public async Task<IActionResult> Mobile(string token,CancellationToken ct){var data=await repo.Mobile(token,ct);Response.Headers.CacheControl="no-store";return data==null?NotFound():Json(data);}
+    [AllowAnonymous][HttpPost("mobile/{token}/status")]public Task<IActionResult> MobileStatus(string token,[FromBody]JsonObject req,CancellationToken ct)=>Run(async()=>await repo.MobileStatus(token,req["status"]?.ToString()??"",HttpContext.Ip(),ct));
+    [AllowAnonymous][HttpPost("mobile/{token}/ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> MobileTicket(string token,[FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,"driver",HttpContext.Ip(),ct,token));
+    [AllowAnonymous][HttpPost("mobile/{token}/message")]public Task<IActionResult> MobileMessage(string token,[FromBody]WorkspaceMessage req,CancellationToken ct)=>Run(async()=>await repo.Message(req,"driver",HttpContext.Ip(),ct,token));
+    [AllowAnonymous][HttpPost("mobile/{token}/location")]public Task<IActionResult> MobileLocation(string token,[FromBody]WorkspaceLocation req,CancellationToken ct)=>Run(async()=>await repo.Location(token,req,ct));
+    [AllowAnonymous][HttpGet("mobile/{token}/photo/{ticket:long}")]public async Task<IActionResult> MobilePhoto(string token,long ticket,CancellationToken ct){var p=(await repo.Photos(null,null,token,ct)).FirstOrDefault(x=>x.Id==ticket);Response.Headers.CacheControl="no-store";return p.Bytes==null?NotFound():File(p.Bytes,p.Mime);}
+}

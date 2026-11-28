@@ -1,0 +1,168 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14314f">
+<meta name="robots" content="noindex">
+<title>Dispatch — JCK Logistics</title>
+<link rel="icon" type="image/jpeg" href="~/img/jck-logo.jpg">
+<link rel="stylesheet" href="~/css/fleet.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/menu.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/users.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/dispatch.css" asp-append-version="true">
+</head>
+<body>
+<main class="dsp-main">
+  <div class="dsp-head">
+    <div>
+      <div class="dsp-crumb">OPERATIONS / DISPATCH</div>
+      <h1>Dispatch &amp; Tickets</h1>
+      <p id="dspSub">Create dispatch orders, notify drivers by SMS, capture scale tickets and freight.</p>
+    </div>
+    <button class="btn primary" id="btnNew">+ New dispatch</button>
+  </div>
+
+  <div class="dsp-smsnote" id="smsNote" hidden></div>
+
+  <div class="dsp-tabs">
+    <button class="dsp-tab active" data-tab="orders">Dispatch orders</button>
+    <button class="dsp-tab" data-tab="drivers">Drivers</button>
+  </div>
+
+  <!-- ORDERS -->
+  <section id="tabOrders" class="dsp-panel">
+    <div class="dsp-toolbar">
+      <label>Status
+        <select id="fStatus">
+          <option value="">All</option>
+          <option>Assigned</option>
+          <option>Accepted</option>
+          <option>In progress</option>
+          <option>Completed</option>
+          <option>Cancelled</option>
+        </select>
+      </label>
+      <input id="fSearch" type="search" placeholder="Search order, driver, route…">
+      <small id="ordCount" class="dsp-muted"></small>
+    </div>
+    <div class="dsp-tablewrap">
+      <table class="dsp-table">
+        <thead><tr>
+          <th>Order</th><th>Driver</th><th>Route</th><th>Material</th>
+          <th>Loads</th><th>Net tons</th><th>Freight</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="ordBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- DRIVERS -->
+  <section id="tabDrivers" class="dsp-panel" hidden>
+    <div class="dsp-toolbar">
+      <button class="btn primary" id="btnNewDriver">+ Add driver</button>
+      <small id="drvCount" class="dsp-muted"></small>
+    </div>
+    <div class="dsp-tablewrap">
+      <table class="dsp-table">
+        <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+        <tbody id="drvBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <a class="dsp-back" href="/">← Back to FleetManager</a>
+</main>
+
+<!-- New dispatch dialog -->
+<dialog id="dlgOrder" class="modal">
+  <form method="dialog" novalidate>
+    <div class="modal-body">
+      <h3>New dispatch order</h3>
+      <div class="dsp-form">
+        <label class="col-2">Driver *
+          <select id="oDriver"></select>
+        </label>
+        <label>Truck # <input id="oTruck" maxlength="40"></label>
+        <label>Trailer <input id="oTrailer" maxlength="40"></label>
+        <label>Pickup <input id="oPickup" maxlength="160" placeholder="e.g. Franklin"></label>
+        <label>Delivery <input id="oDelivery" maxlength="160" placeholder="e.g. Royce City"></label>
+        <label>Material <input id="oMaterial" maxlength="120" placeholder="e.g. Fly Ash"></label>
+        <label>Pickup time <input id="oTime" maxlength="40" placeholder="e.g. 7:00 AM"></label>
+        <label>Scheduled loads <input id="oLoads" type="number" min="1" max="999" value="1"></label>
+        <label>Rate type
+          <select id="oRateType"><option value="ton">Per Net Ton</option><option value="load">Flat per load</option></select>
+        </label>
+        <label>Freight rate ($) <input id="oRate" type="number" min="0" step="0.01" value="0"></label>
+        <label class="col-2">Instructions <textarea id="oInstr" rows="2" maxlength="400"></textarea></label>
+      </div>
+      <p class="dsp-hint">On save, the driver receives an SMS with a private link to accept the dispatch and take ticket photos.</p>
+      <div class="modal-error" id="oError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="secondary" id="oCancel">Cancel</button>
+        <button type="submit" class="primary" id="oSave">Create &amp; send SMS</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Driver dialog -->
+<dialog id="dlgDriver" class="modal">
+  <form method="dialog" novalidate>
+    <div class="modal-body">
+      <h3 id="drvTitle">Add driver</h3>
+      <div class="dsp-form">
+        <label class="col-2">Name * <input id="dName" maxlength="120"></label>
+        <label class="col-2">US phone * <input id="dPhone" maxlength="20" placeholder="(469) 555-1234"></label>
+        <label class="col-2 dsp-check"><input type="checkbox" id="dActive" checked> Active</label>
+      </div>
+      <div class="modal-error" id="dError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="secondary" id="dCancel">Cancel</button>
+        <button type="submit" class="primary" id="dSave">Save</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Order detail drawer -->
+<dialog id="dlgDetail" class="modal dsp-detail">
+  <div class="modal-body">
+    <div class="dsp-detail-head">
+      <h3 id="detTitle">Dispatch</h3>
+      <button type="button" class="secondary" id="detClose">Close</button>
+    </div>
+    <div id="detBody"></div>
+  </div>
+</dialog>
+
+<!-- Add ticket dialog -->
+<dialog id="dlgTicket" class="modal">
+  <form method="dialog" novalidate>
+    <div class="modal-body">
+      <h3>Add ticket</h3>
+      <div class="dsp-form">
+        <label>Load # <input id="tLoad" type="number" min="1" placeholder="auto"></label>
+        <label>Ticket # <input id="tNumber" maxlength="40"></label>
+        <label>Gross (lb) <input id="tGross" type="number" min="0" step="1"></label>
+        <label>Tare (lb) <input id="tTare" type="number" min="0" step="1"></label>
+        <label class="col-2">Net (lb) <input id="tNet" type="number" min="0" step="1" placeholder="auto = gross − tare"></label>
+      </div>
+      <p class="dsp-hint" id="tCalc"></p>
+      <div class="modal-error" id="tError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="secondary" id="tCancel">Cancel</button>
+        <button type="submit" class="primary" id="tSave">Save ticket</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+<script src="~/js/menu.js" asp-append-version="true"></script>
+<script src="~/js/dispatch.js" asp-append-version="true"></script>
+</body>
+</html>

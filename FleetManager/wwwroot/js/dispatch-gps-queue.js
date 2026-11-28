@@ -1,0 +1,9 @@
+/* GPS delivery queue. Samples leave IndexedDB only after a successful server acknowledgment. */
+(() => {
+  let dbPromise,sending=false;
+  function db(){return dbPromise??=new Promise((resolve,reject)=>{const r=indexedDB.open('jck-driver-gps',1);r.onupgradeneeded=()=>r.result.createObjectStore('fixes',{keyPath:'sampleId'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+  async function transaction(mode,work){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('fixes',mode);work(tx.objectStore('fixes'));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
+  async function rows(){const database=await db();return new Promise((resolve,reject)=>{const r=database.transaction('fixes').objectStore('fixes').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+  async function flush(token){if(sending||!navigator.onLine)return;const batch=(await rows()).filter(p=>p.token===token).sort((a,b)=>a.capturedAt.localeCompare(b.capturedAt)).slice(0,100);if(!batch.length)return;sending=true;try{const response=await fetch('/api/dispatch/workspace/mobile/'+encodeURIComponent(token)+'/locations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(batch.map(({token,...fix})=>fix))});if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.mensaje||'GPS synchronization failed. Samples remain queued.');}await transaction('readwrite',store=>batch.forEach(p=>store.delete(p.sampleId)));}finally{sending=false;}}
+  window.dispatchGpsQueue={async add(token,position){const sample={token,sampleId:crypto.randomUUID(),latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,speedMps:position.coords.speed,capturedAt:new Date(position.timestamp).toISOString()};await transaction('readwrite',store=>store.put(sample));await flush(token);},flush};
+})();

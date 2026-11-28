@@ -1,0 +1,163 @@
+using System.Data;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FleetManager.Models;
+using Npgsql;
+using NpgsqlTypes;
+using static FleetManager.Models.DispatchWorkspaceRules;
+
+namespace FleetManager.Services;
+
+public partial class DispatchWorkspaceRepository
+{
+    readonly string connection;
+    public DispatchWorkspaceRepository(IConfiguration cfg)=>connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);
+    async Task<NpgsqlConnection> Open(CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);return cn;}
+    static NpgsqlCommand Command(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,params (string Key,object? Value)[] args){var cmd=new NpgsqlCommand(sql,cn,tx);foreach(var a in args)cmd.Parameters.AddWithValue(a.Key,a.Value??DBNull.Value);return cmd;}
+    static async Task<JsonArray> Rows(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);await using var rd=await cmd.ExecuteReaderAsync(ct);var rows=new JsonArray();while(await rd.ReadAsync(ct))rows.Add(JsonNode.Parse(rd.GetString(0)));return rows;}
+    static async Task Execute(NpgsqlConnection cn,NpgsqlTransaction tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);await cmd.ExecuteNonQueryAsync(ct);}
+    static async Task<long> Scalar(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));}
+    static async Task Lock(NpgsqlConnection cn,NpgsqlTransaction tx,CancellationToken ct)=>await Execute(cn,tx,"SELECT pg_advisory_xact_lock(450027)",ct);
+    static long Id(JsonObject d,string key="id")=>(long)(Number(d,key)??0);
+    const string ProjectSelect="SELECT (p.data||jsonb_build_object('id',p.id_project,'revision',p.revision,'createdAt',p.created_at,'createdBy',p.created_by,'updatedAt',p.updated_at,'updatedBy',p.updated_by))::text FROM dispatch.project p";
+    const string OrderSelect="""
+      SELECT (jsonb_build_object('customer','','name',o.order_no,'vendor','','customerRate',o.freight_rate,'vendorRate',o.freight_rate,'driverRate',0,'requestedTons',0,'equipmentType','')||o.workspace_data||
+        jsonb_build_object('id',o.id_order,'orderNo',o.order_no,'projectId',o.project_id,'revision',o.revision,'status',o.status,'pickup',COALESCE(o.pickup,''),'delivery',COALESCE(o.delivery,''),
+        'material',COALESCE(o.material,''),'scheduledStart',COALESCE(o.pickup_time,''),'requestedLoads',o.scheduled_loads,'rateType',o.rate_type,'instructions',COALESCE(o.instructions,''),
+        'serviceDate',COALESCE(o.workspace_data->>'serviceDate',to_char(o.created_at AT TIME ZONE 'America/Chicago','YYYY-MM-DD')),'createdAt',o.created_at,'createdBy',o.created_by))::text
+      FROM dispatch.dispatch_order o
+      """;
+    const string JobSelect="""
+      SELECT (j.data||jsonb_build_object('id',j.id_job,'orderId',j.id_order,'driverId',j.id_driver,'driverName',d.name,'driverPhone',d.phone,'token',j.token,'revision',j.revision,
+      'status',CASE WHEN j.is_legacy THEN o.status ELSE j.data->>'status' END,'orderStatus',o.status,'legacy',j.is_legacy,'createdAt',j.created_at,'updatedAt',j.updated_at))::text
+      FROM dispatch.job j JOIN dispatch.driver d ON d.id_driver=j.id_driver JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
+      """;
+    const string TicketSelect="""
+      SELECT jsonb_build_object('id',t.id_ticket,'orderId',t.id_order,'jobId',COALESCE(t.id_job,legacy.id_job),'loadNo',t.load_no,'ticketNumber',COALESCE(t.ticket_number,''),'truck',COALESCE(t.truck,''),
+      'grossLb',t.gross_lb,'tareLb',t.tare_lb,'netTons',t.net_tons,'rate',t.rate,'freight',t.freight,'status',t.status,'hasPhoto',t.photo IS NOT NULL,'createdAt',t.created_at,'createdBy',t.created_by)::text
+      FROM dispatch.ticket t JOIN dispatch.dispatch_order o ON o.id_order=t.id_order
+      LEFT JOIN dispatch.job legacy ON legacy.id_order=o.id_order AND legacy.id_driver=o.id_driver AND legacy.is_legacy
+      """;
+    public async Task<JsonObject> State(CancellationToken ct)
+    {
+        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var projects=await Rows(cn,tx,ProjectSelect+" ORDER BY p.id_project DESC",ct);
+        var orders=await Rows(cn,tx,OrderSelect+" ORDER BY o.id_order DESC",ct);
+        var jobs=await Rows(cn,tx,JobSelect+" ORDER BY j.id_job",ct);
+        var tickets=await Rows(cn,tx,TicketSelect+" ORDER BY t.id_ticket",ct);
+        var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active)::text FROM dispatch.driver ORDER BY name",ct);
+        var locations=await Rows(cn,tx,"SELECT DISTINCT ON(id_job) jsonb_build_object('jobId',id_job,'latitude',latitude,'longitude',longitude,'accuracy',accuracy,'recordedAt',coalesce(captured_at,recorded_at))::text FROM dispatch.location ORDER BY id_job,coalesce(captured_at,recorded_at) DESC,id_location DESC",ct);
+        Decorate(projects,orders,jobs,tickets);
+        await tx.CommitAsync(ct);
+        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations};
+    }
+    public static void Decorate(JsonArray projects,JsonArray orders,JsonArray jobs,JsonArray tickets)
+    {
+        foreach(var t in tickets.OfType<JsonObject>())t["duplicate"]=Text(t,"ticketNumber")!=""&&tickets.OfType<JsonObject>().Count(x=>Text(x,"ticketNumber").Equals(Text(t,"ticketNumber"),StringComparison.OrdinalIgnoreCase))>1;
+        foreach(var job in jobs.OfType<JsonObject>()) {
+            var approved=tickets.OfType<JsonObject>().Where(t=>Number(t,"jobId")==Id(job)&&Text(t,"status")=="Approved").ToArray();
+            var tons=approved.Sum(t=>Number(t,"netTons")??0);var hours=Hours(job);var unit=Text(job,"rateType");
+            decimal? Bill(string key)=>unit=="ton"&&approved.Any(t=>Number(t,"netTons")==null)?null:Charge(unit,Number(job,key)??0,tons,approved.Length,hours);
+            job["approvedLoads"]=approved.Length;job["approvedTons"]=tons;job["hours"]=hours;
+            job["receivable"]=Bill("customerRate");job["payable"]=Bill("vendorRate");job["driverPay"]=Bill("driverRate");
+            job["margin"]=Bill("customerRate")-Bill("vendorRate");
+        }
+        foreach(var order in orders.OfType<JsonObject>()) {
+            var js=jobs.OfType<JsonObject>().Where(j=>Number(j,"orderId")==Id(order)).ToArray();
+            var ts=tickets.OfType<JsonObject>().Where(t=>Number(t,"orderId")==Id(order)).ToArray();
+            order["jobCount"]=js.Length;order["completedJobs"]=js.Count(j=>Text(j,"status")=="Completed");
+            order["ticketCount"]=ts.Length;order["approvedLoads"]=ts.Count(t=>Text(t,"status")=="Approved");order["approvedTons"]=ts.Where(t=>Text(t,"status")=="Approved").Sum(t=>Number(t,"netTons")??0);
+        }
+        foreach(var project in projects.OfType<JsonObject>()) {
+            var os=orders.OfType<JsonObject>().Where(o=>Number(o,"projectId")==Id(project)).ToArray();
+            project["orderCount"]=os.Length;project["completedJobs"]=os.Sum(o=>Number(o,"completedJobs")??0);
+            project["ticketCount"]=os.Sum(o=>Number(o,"ticketCount")??0);project["deliveredTons"]=os.Sum(o=>Number(o,"approvedTons")??0);
+        }
+    }
+    public async Task<Resultado> SaveProject(WorkspaceCommand req,string user,string? ip,CancellationToken ct)
+    {
+        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        var before=req.Id is >0?(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
+        if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Project changed. Refresh before saving.");
+        var after=Merge("project",before,req.Data);if(Validate("project",after) is {} error)return Resultado.Mal(error);
+        long id;
+        if(before==null)id=await Scalar(cn,tx,"INSERT INTO dispatch.project(data,created_by,updated_by) VALUES(@data::jsonb,@u,@u) RETURNING id_project",ct,("data",after.ToJsonString()),("u",user));
+        else {id=req.Id!.Value;await Execute(cn,tx,"UPDATE dispatch.project SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_project=@id",ct,("data",after.ToJsonString()),("u",user),("id",id));}
+        await Audit(cn,tx,"project",id,before,after,user,ip,ct,project:id);await tx.CommitAsync(ct);
+        return Resultado.Bien("Project saved. Existing order rates were not changed.",new{id});
+    }
+    public async Task<Resultado> DeleteProject(long id,string user,string? ip,CancellationToken ct)
+    {
+        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        var before=(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",id))).OfType<JsonObject>().FirstOrDefault();
+        if(before==null)return Resultado.Mal("Project not found.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.dispatch_order WHERE project_id=@id",ct,("id",id))>0)return Resultado.Mal("A project with orders cannot be deleted. Change its status instead.");
+        await Execute(cn,tx,"DELETE FROM dispatch.project WHERE id_project=@id",ct,("id",id));await Audit(cn,tx,"project",id,before,null,user,ip,ct,project:id);await tx.CommitAsync(ct);return Resultado.Bien("Project deleted.");
+    }
+    public async Task<Resultado> SaveOrder(WorkspaceCommand req,string user,string? ip,CancellationToken ct)
+    {
+        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        var before=req.Id is >0?(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
+        if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Order changed. Refresh before saving.");
+        var projectId=Number(req.Data,"projectId")??(before==null?0:Number(before,"projectId")??0);
+        var project=(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@p",ct,("p",(long)projectId))).OfType<JsonObject>().FirstOrDefault();
+        if(project==null)return Resultado.Mal("Select an existing project.");
+        if(before==null&&Text(project,"status")!="Active")return Resultado.Mal("New orders require an active project.");
+        var after=Merge("order",before??project,req.Data);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        var sql=before==null?"""
+          INSERT INTO dispatch.dispatch_order(project_id,pickup,delivery,material,pickup_time,scheduled_loads,rate_type,freight_rate,status,instructions,created_by,workspace_data)
+          VALUES(@p,@pickup,@delivery,@material,@start,@loads,@unit,@rate,@status,@ins,@u,@data::jsonb) RETURNING id_order
+          """:"""
+          UPDATE dispatch.dispatch_order SET project_id=@p,pickup=@pickup,delivery=@delivery,material=@material,pickup_time=@start,scheduled_loads=@loads,rate_type=@unit,freight_rate=@rate,status=@status,
+          instructions=@ins,workspace_data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_order=@id RETURNING id_order
+          """;
+        var id=await Scalar(cn,tx,sql,ct,("p",(long)projectId),("pickup",Text(after,"pickup")),("delivery",Text(after,"delivery")),("material",Text(after,"material")),("start",Text(after,"scheduledStart")),("loads",(int)(Number(after,"requestedLoads")??1)),("unit",Text(after,"rateType")),("rate",Number(after,"vendorRate")??0),("status",Text(after,"status")),("ins",Text(after,"instructions")),("u",user),("data",after.ToJsonString()),("id",req.Id??0));
+        if(before==null)await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET order_no='ORD-'||lpad(id_order::text,6,'0') WHERE id_order=@id",ct,("id",id));
+        await SaveZones(cn,tx,id,before,after,user,ct);
+        await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
+    }
+    public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct)
+    {
+        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id",ct,("id",orderId))).OfType<JsonObject>().FirstOrDefault();if(order==null)return Resultado.Mal("Order not found.");
+        var before=req.Id is >0?(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@id AND j.id_order=@o FOR UPDATE OF j",ct,("id",req.Id),("o",orderId))).OfType<JsonObject>().FirstOrDefault():null;
+        if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Job changed. Refresh before saving.");
+        if(before!=null&&Number(req.Data,"driverId")!=null&&Number(req.Data,"driverId")!=Number(before,"driverId"))return Resultado.Mal("Driver cannot be replaced on a recorded job. Cancel it and assign another driver.");
+        if(before==null&&Text(order,"status")=="Cancelled")return Resultado.Mal("Cannot assign a cancelled order.");
+        var defaults=(JsonObject)order.DeepClone();defaults["status"]="Assigned";
+        var after=Merge("job",before??defaults,req.Data);if(Validate("job",after) is {} error)return Resultado.Mal(error);
+        if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");
+        if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","status"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
+        var driver=Id(after,"driverId");if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@d AND is_active",ct,("d",driver))==0)return Resultado.Mal("Select an active driver.");
+        if(before==null&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d",ct,("o",orderId),("d",driver))>0)return Resultado.Mal("This driver already has a job on this order.");
+        if(!Flag(after,"workApproved")&&(Flag(after,"payableApproved")||Flag(after,"receivableApproved")))return Resultado.Mal("Approve the job before approving payables or receivables.");
+        if(Flag(after,"workApproved")&&Text(after,"rateType")=="hour"&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
+        if((Flag(after,"payableApproved")||Flag(after,"receivableApproved"))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j AND status IN('Captured','Flagged')",ct,("j",req.Id??0))>0)return Resultado.Mal("Review all pending or flagged loads before approving billing.");
+        var sql=before==null?"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,@d,@token,@data::jsonb,@u,@u) RETURNING id_job":
+            "UPDATE dispatch.job SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
+        var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",req.Id??0));
+        if(before!=null&&Flag(before,"legacy"))await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status=@s WHERE id_order=@o",ct,("s",Text(after,"status")),("o",orderId));
+        await Audit(cn,tx,"job",id,before,after,user,ip,ct,project:(long?)Number(order,"projectId"),order:orderId,job:id);await tx.CommitAsync(ct);return Resultado.Bien("Job saved.",new{id});
+    }
+    static async Task Audit(NpgsqlConnection cn,NpgsqlTransaction tx,string entity,long id,JsonObject? before,JsonObject? after,string user,string? ip,CancellationToken ct,long? project=null,long? order=null,long? job=null)
+    {
+        if(entity is "project" or "order" or "job"){if(before!=null)before=Merge(entity,before,new JsonObject());if(after!=null)after=Merge(entity,after,new JsonObject());}
+        var detail=new JsonObject{["before"]=before?.DeepClone(),["after"]=after?.DeepClone()};
+        await Execute(cn,tx,"INSERT INTO dispatch.change_log(entity,entity_id,action,detail,username,ip,project_id,order_id,job_id,created_at) VALUES(@e,@id,@a,@detail,@u,@ip,@p,@o,@j,clock_timestamp())",ct,
+            ("e","workspace_"+entity),("id",id),("a",after==null?"delete":before==null?"create":"update"),("detail",detail.ToJsonString()),("u",user),("ip",ip),("p",project),("o",order),("j",job));
+    }
+    public async Task<JsonArray> Timeline(long? project,long? order,long? job,CancellationToken ct)
+    {
+        await using var cn=await Open(ct);
+        return await Rows(cn,null,"SELECT to_jsonb(l)::text FROM dispatch.change_log l WHERE (@p::bigint IS NULL OR project_id=@p) AND (@o::bigint IS NULL OR order_id=@o OR entity='order' AND entity_id=@o) AND (@j::bigint IS NULL OR job_id=@j) ORDER BY id DESC LIMIT 1000",ct,("p",project),("o",order),("j",job));
+    }
+    public async Task<long> Revision(CancellationToken ct){await using var cn=await Open(ct);return await Scalar(cn,null,"SELECT COALESCE((SELECT max(id) FROM dispatch.change_log),0)+COALESCE((SELECT max(id_location) FROM dispatch.location),0)",ct);}
+
+    // Existing mobile/SMS workflows must invalidate approvals when their shared tickets change.
+    internal static async Task InvalidateLegacyTicket(NpgsqlConnection cn,NpgsqlTransaction tx,long ticket,string user,string? ip,CancellationToken ct)
+    {
+        await using(var exists=Command(cn,tx,"SELECT to_regclass('dispatch.job') IS NOT NULL")){if(await exists.ExecuteScalarAsync(ct) is not true)return;}
+        await using var command=Command(cn,tx,"SELECT id_job FROM dispatch.ticket WHERE id_ticket=@t",("t",ticket));
+        var value=await command.ExecuteScalarAsync(ct);if(value is long job)await Invalidate(cn,tx,job,user,ip,ct);
+    }
+}

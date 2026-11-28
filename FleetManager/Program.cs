@@ -48,6 +48,9 @@ builder.Services.AddAuthorization(o =>
     // MaterialIQ module: admins, or non-admins granted the per-module "materialiq" permission.
     o.AddPolicy("MaterialIQ", p => p.RequireAssertion(ctx =>
         ctx.User.IsInRole(IdentidadApp.RolAdmin) || ctx.User.HasClaim("perm", "materialiq")));
+    // Dispatch module: admins, or non-admins granted the per-module "dispatch" permission.
+    o.AddPolicy("Dispatch", p => p.RequireAssertion(ctx =>
+        ctx.User.IsInRole(IdentidadApp.RolAdmin) || ctx.User.HasClaim("perm", "dispatch")));
 });
 
 // Acceso a datos: siempre PostgreSQL (cadena en appsettings.json o variable DATABASE_URL)
@@ -55,6 +58,11 @@ builder.Services.AddSingleton<IFlotaRepositorio, FlotaRepositorioPostgres>();
 
 // MaterialIQ (esquema "materialiq", nuevo): solo lectura en esta versión
 builder.Services.AddSingleton<IMaterialIqRepositorio, MaterialIqRepositorioPostgres>();
+
+// Dispatch & Ticket Management (esquema "dispatch", nuevo): órdenes de despacho + SMS (Twilio) + tickets
+builder.Services.AddSingleton<IDispatchRepositorio, DispatchRepositorioPostgres>();
+builder.Services.AddSingleton<DispatchWorkspaceRepository>();
+builder.Services.AddSingleton<IServicioSms, ServicioSms>();
 
 // --- NBR Ready Mix: control diario de mezcladoras (esquema "mezcladoras") ---
 builder.Services.AddSingleton<IMezcladorasRepositorio, MezcladorasRepositorioPostgres>();
@@ -115,6 +123,14 @@ catch (Exception ex)
 {
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("MaterialIQ")
        .LogWarning("Módulo MaterialIQ no disponible ({msg}). Ejecute db/materialiq_esquema.sql en la base.", ex.Message);
+}
+
+// Dispatch (esquema "dispatch"): opcional; si no existe, la app igual arranca
+try { await app.Services.GetRequiredService<IDispatchRepositorio>().VerificarConexionAsync(); }
+catch (Exception ex)
+{
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Dispatch")
+       .LogWarning("Módulo Dispatch no disponible ({msg}). Ejecute db/dispatch_esquema.sql en la base.", ex.Message);
 }
 
 app.Run();

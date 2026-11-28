@@ -1,0 +1,78 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace FleetManager.Models;
+
+public record WorkspaceCommand(long? Id, int Revision, JsonObject Data);
+public record WorkspaceReview(long OrderId, long? TicketId, string Status, bool All=false);
+public record WorkspaceMessage(long OrderId,long? JobId,string Body,bool SendSms=false);
+public record WorkspaceLocation(double Latitude,double Longitude,double? Accuracy,DateTimeOffset? CapturedAt=null,Guid? SampleId=null,double? SpeedMps=null);
+public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime);
+public record WorkspaceDigest(long OrderId,string[] To);
+
+public static class DispatchWorkspaceRules
+{
+    public static readonly string[] ProjectStatuses=["Active","Completed","Inactive","Canceled"];
+    public static readonly string[] JobStatuses=["Assigned","Accepted","In progress","Completed","Cancelled"];
+    public static string Text(JsonObject d,string k)=>d[k]?.ToString()??"";
+    public static decimal? Number(JsonObject d,string k)=>d[k] is JsonValue v&&v.GetValueKind()==System.Text.Json.JsonValueKind.Number&&decimal.TryParse(v.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n)?n:null;
+    public static bool Flag(JsonObject d,string k)=>d[k] is JsonValue v&&v.TryGetValue<bool>(out var n)&&n;
+    public static readonly string[] ProjectFields=["customer","name","department","reference","requestor","startDate","endDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials"];
+    public static readonly string[] OrderFields=["projectId","customer","name","requestor","serviceDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence"];
+    public static readonly string[] JobFields=["driverId","truck","trailer","vendor","status","scheduledStart","startAt","endAt","breakMinutes","phaseCode","phaseHours","rateType","customerRate","vendorRate","driverRate","workApproved","payableApproved","receivableApproved"];
+    public static JsonObject Merge(string kind,JsonObject? before,JsonObject patch)
+    {
+        var fields=kind=="project"?ProjectFields:kind=="order"?OrderFields:JobFields;
+        var after=new JsonObject();
+        foreach(var k in fields) if(patch.ContainsKey(k))after[k]=patch[k]?.DeepClone();else if(before?.ContainsKey(k)==true)after[k]=before[k]?.DeepClone();
+        foreach(var pair in after.ToArray())if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s))after[pair.Key]=s.Trim();
+        after["status"]??=kind=="project"?"Active":"Assigned";after["rateType"]??="ton";
+        foreach(var key in new[]{"customerRate","vendorRate","driverRate"})after[key]??=0;
+        if(kind=="job"){after["breakMinutes"]??=0;foreach(var k in new[]{"workApproved","payableApproved","receivableApproved"})after[k]??=false;}
+        else{after["requestedLoads"]??=1;after["requestedTons"]??=0;}
+        return after;
+    }
+    public static string? Validate(string kind,JsonObject d)
+    {
+        foreach(var key in kind=="project"?new[]{"customer","name"}:kind=="order"?new[]{"customer","name","pickup","delivery","material"}:Array.Empty<string>())
+            if(string.IsNullOrWhiteSpace(Text(d,key)))return key+" is required.";
+        foreach(var pair in d)
+        {
+            if(pair.Value!=null&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","materials","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
+            if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="instructions"?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
+                return "Invalid "+pair.Key+".";
+        }
+        foreach(var (key,max) in new[]{("pickup",160),("delivery",160),("material",120),("truck",40),("trailer",40),("scheduledStart",40)})if(Text(d,key).Length>max)return key+" is too long.";
+        if(!(kind=="project"?ProjectStatuses:JobStatuses).Contains(Text(d,"status")))return "Invalid status.";
+        if(!new[]{"ton","load","hour"}.Contains(Text(d,"rateType")))return "Select ton, load or hour billing.";
+        foreach(var k in new[]{"customerRate","vendorRate","driverRate","requestedTons"})
+            if(d[k]!=null&&(Number(d,k)==null||Number(d,k)<0||Number(d,k)>(k=="requestedTons"?1000000000:99999999)))return "Invalid "+k+".";
+        foreach(var k in new[]{"requestedLoads","breakMinutes"})
+            if(d[k]!=null&&(Number(d,k)==null||Number(d,k)<0||Number(d,k)>10000||Number(d,k)!=decimal.Truncate(Number(d,k)!.Value)))return k+" must be a nonnegative whole number.";
+        foreach(var k in new[]{"serviceDate","startDate","endDate"})if(d[k]!=null&&Text(d,k)!=""&&!DateOnly.TryParseExact(Text(d,k),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))return "Invalid "+k+".";
+        if(kind=="order"&&(Number(d,"projectId") is not >0||Text(d,"serviceDate")==""))return "Select a project and service date.";
+        foreach(var key in new[]{"projectId","driverId"})if(d[key]!=null&&(Number(d,key)==null||Number(d,key)<=0||Number(d,key)>long.MaxValue||Number(d,key)!=decimal.Truncate(Number(d,key)!.Value)))return "Invalid "+key+".";
+        if(Text(d,"startDate")!=""&&Text(d,"endDate")!=""&&string.CompareOrdinal(Text(d,"startDate"),Text(d,"endDate"))>0)return "End date cannot precede start date.";
+        foreach(var k in new[]{"startAt","endAt"})if(d[k]!=null&&Text(d,k)!=""&&(!System.Text.RegularExpressions.Regex.IsMatch(Text(d,k),@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")||!DateTimeOffset.TryParse(Text(d,k),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out _)))return "Invalid "+k+".";
+        foreach(var k in new[]{"workApproved","payableApproved","receivableApproved"})if(d[k]!=null&&(d[k] is not JsonValue v||!v.TryGetValue<bool>(out _)))return "Invalid approval value.";
+        if(kind=="job"&&Number(d,"driverId") is not >0)return "Select an active driver.";
+        var start=ParseTime(d,"startAt");var end=ParseTime(d,"endAt");
+        if(end!=null&&start==null)return "Record a start time before an end time.";
+        if(start!=null&&end!=null&&(end<start||(end-start).Value.TotalMinutes<(double)(Number(d,"breakMinutes")??0)))return "End time and breaks must fit the recorded working interval.";
+        if(d["materials"] is JsonArray mats){if(mats.Count>100)return "Maximum 100 materials.";foreach(var mat in mats){if(mat is not JsonObject m||string.IsNullOrWhiteSpace(Text(m,"name"))||Text(m,"name").Length>120||Number(m,"quantity")==null||Number(m,"quantity")<0||Number(m,"unitPrice")==null||Number(m,"unitPrice")<0)return "Enter a material name, nonnegative quantity and unit price.";}}
+        else if(d["materials"]!=null)return "Invalid material list.";
+        if(d["phaseHours"] is JsonArray phases){
+            if(phases.Count>100)return "Maximum 100 phase entries.";
+            foreach(var phase in phases){if(phase is not JsonObject p||string.IsNullOrWhiteSpace(Text(p,"code"))||Text(p,"code").Length>80||new[]{"driver","truck","trailer"}.Any(k=>Number(p,k)==null||Number(p,k)<0||Number(p,k)>10000))return "Enter a phase code and valid nonnegative resource hours.";}
+            if(phases.Count>0&&Hours(d)==null)return "Record start and end times before allocating phase hours.";
+            foreach(var key in new[]{"driver","truck","trailer"})if(phases.OfType<JsonObject>().Sum(p=>Number(p,key)??0)>(Hours(d)??0)+0.01m)return "Allocated "+key+" hours exceed net working hours.";
+        }else if(d["phaseHours"]!=null)return "Invalid phase hours.";
+        foreach(var key in new[]{"pickupFence","deliveryFence"})if(d[key]!=null){try{var fence=DispatchTracking.Fence(d[key]);if(fence==null||!DispatchTracking.Valid(fence))return "Enter valid geofence coordinates and a radius between 50 and 2,000 meters.";}catch(System.Text.Json.JsonException){return "Invalid geofence coordinates.";}}
+        if(d["pickupFence"]!=null&&d["deliveryFence"]!=null){var a=DispatchTracking.Fence(d["pickupFence"])!;var b=DispatchTracking.Fence(d["deliveryFence"])!;if(DispatchTracking.Distance(a.Latitude,a.Longitude,b.Latitude,b.Longitude)<=a.RadiusMeters+b.RadiusMeters+60)return "Pickup and delivery geofences must not overlap.";}
+        return null;
+    }
+    static DateTimeOffset? ParseTime(JsonObject d,string key)=>DateTimeOffset.TryParse(Text(d,key),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var t)?t:null;
+    public static decimal? Hours(JsonObject job){var start=ParseTime(job,"startAt");var end=ParseTime(job,"endAt");return start==null||end==null?null:Math.Max(0,(decimal)(end-start).Value.TotalMinutes-(Number(job,"breakMinutes")??0))/60m;}
+    public static decimal? Charge(string basis,decimal rate,decimal approvedTons,int approvedLoads,decimal? hours)=>basis=="hour"?hours==null?null:Math.Round(rate*hours.Value,2,MidpointRounding.AwayFromZero):Math.Round(rate*(basis=="load"?approvedLoads:approvedTons),2,MidpointRounding.AwayFromZero);
+    public static bool CanBulkApprove(string status)=>status=="Captured";
+}

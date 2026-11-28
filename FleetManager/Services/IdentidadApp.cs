@@ -21,7 +21,8 @@ public static class IdentidadApp
             Email = user.FindFirst(ClaimTypes.Email)?.Value ?? "",
             IsAdmin = user.IsInRole(RolAdmin),
             CanQuotes = user.IsInRole(RolAdmin) || user.HasClaim("perm", "quotes"),
-            CanMaterialiq = user.IsInRole(RolAdmin) || user.HasClaim("perm", "materialiq")
+            CanMaterialiq = user.IsInRole(RolAdmin) || user.HasClaim("perm", "materialiq"),
+            CanDispatch = user.IsInRole(RolAdmin) || user.HasClaim("perm", "dispatch")
         };
     }
 
@@ -46,6 +47,7 @@ public static class IdentidadApp
         // Per-module permissions: let a non-admin reach a specific module.
         if (u.CanQuotes) list.Add(new("perm", "quotes"));
         if (u.CanMaterialiq) list.Add(new("perm", "materialiq"));
+        if (u.CanDispatch) list.Add(new("perm", "dispatch"));
         return list;
     }
 }
