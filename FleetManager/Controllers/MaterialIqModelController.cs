@@ -73,9 +73,9 @@ public class MaterialIqModelController : Controller
                 c.ValueKind is JsonValueKind.Object or JsonValueKind.Array || c.ToString().Length > 32767))))
             return BadRequest(new { error = "Invalid Excel report or report too large (maximum 20,000 rows)." });
         var user = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "User";
-        var logo = System.IO.File.ReadAllBytes(Path.Combine(environment.WebRootPath, "img", "jck-logo.jpg"));
+        var logo = System.IO.File.ReadAllBytes(Path.Combine(environment.WebRootPath, "img", "materialiq-logo.png"));
         var bytes = MaterialIqExcel.Create(user, DateTimeOffset.UtcNow, sheets, logo);
-        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "JCK-MaterialIQ-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".xlsx");
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "MaterialIQ-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".xlsx");
     }
 
     [HttpPost("events")]
