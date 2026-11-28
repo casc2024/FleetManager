@@ -2,20 +2,28 @@ using FleetManager.Models;
 using FleetManager.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 
 namespace FleetManager.Controllers;
 
-/// <summary>MaterialIQ: inventory, demand and supply planning (admin only). Schema "materialiq".</summary>
+/// <summary>MaterialIQ: inventory, demand and supply planning. Schema "materialiq_demo".</summary>
 [Authorize(Policy = "MaterialIQ")]
 public class MaterialIqController : Controller
 {
     private readonly IMaterialIqRepositorio _repo;
     private readonly IWebHostEnvironment _environment;
-    public MaterialIqController(IMaterialIqRepositorio repo,IWebHostEnvironment environment)
-    { _repo = repo; _environment=environment; }
+    private readonly string _connection;
+    public MaterialIqController(IMaterialIqRepositorio repo,IWebHostEnvironment environment,IConfiguration configuration)
+    { _repo = repo; _environment=environment; _connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(configuration); }
 
     [HttpGet("/materialiq")]
-    public IActionResult Index() => PhysicalFile(Path.Combine(_environment.ContentRootPath,"MaterialIQ","index.html"),"text/html; charset=utf-8");
+    public async Task<IActionResult> Index(CancellationToken ct){
+        await using var cn=new NpgsqlConnection(_connection);await cn.OpenAsync(ct);
+        var seed=await MaterialIqDataSource.SeedAsync(cn,ct);
+        var html=await System.IO.File.ReadAllTextAsync(Path.Combine(_environment.ContentRootPath,"MaterialIQ","index.html"),ct);
+        Response.Headers.CacheControl="no-store";
+        return Content(MaterialIqDataSource.Render(html,seed),"text/html; charset=utf-8");
+    }
 
     // ---- reference data ----
     [HttpGet("/api/materialiq/plants")]

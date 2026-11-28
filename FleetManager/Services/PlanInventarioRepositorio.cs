@@ -30,7 +30,7 @@ public partial class MaterialIqRepositorioPostgres
     {
         await using var cn=await AbrirAsync(ct);
         await using var cmd=new NpgsqlCommand(@"SELECT balance_date,created_by,source_file,source_sheet,source_cell
-            FROM materialiq.closing_balance WHERE id_plant=@p AND id_material=@m AND balance_date<=@c
+            FROM materialiq_demo.closing_balance WHERE id_plant=@p AND id_material=@m AND balance_date<=@c
             ORDER BY balance_date DESC LIMIT 1",cn);
         cmd.Parameters.AddWithValue("p",plant);cmd.Parameters.AddWithValue("m",material);cmd.Parameters.AddWithValue("c",cutoff.Date);
         await using var rd=await cmd.ExecuteReaderAsync(ct);
@@ -52,9 +52,9 @@ public partial class MaterialIqRepositorioPostgres
             SELECT r.id_plant, r.id_material, r.id_supplier, s.name,
                    r.product_price_t, r.freight_t, r.approved
             FROM (SELECT DISTINCT ON (id_plant, id_material, id_supplier) *
-                  FROM materialiq.supplier_rate WHERE effective_date <= @c
+                  FROM materialiq_demo.supplier_rate WHERE effective_date <= @c
                   ORDER BY id_plant, id_material, id_supplier, effective_date DESC, id_rate DESC) r
-            JOIN materialiq.supplier s ON s.id_supplier=r.id_supplier AND s.is_active
+            JOIN materialiq_demo.supplier s ON s.id_supplier=r.id_supplier AND s.is_active
             WHERE (@p::bigint IS NULL OR r.id_plant=@p)", cn);
         cmd.Parameters.AddWithValue("c", cutoff.Date);
         cmd.Parameters.AddWithValue("p", (object?)plant ?? DBNull.Value);
@@ -76,7 +76,7 @@ public partial class MaterialIqRepositorioPostgres
         var demand = new Dictionary<(long, long, int), decimal>();
         var inbound = new Dictionary<(long, long, int), decimal>();
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant,id_material,demand_date-@c::date,tons FROM materialiq.demand
+            SELECT id_plant,id_material,demand_date-@c::date,tons FROM materialiq_demo.demand
             WHERE demand_date BETWEEN @c::date+1 AND @c::date+7
               AND (@p::bigint IS NULL OR id_plant=@p)", cn))
         {
@@ -85,7 +85,7 @@ public partial class MaterialIqRepositorioPostgres
             while (await rd.ReadAsync(ct)) demand[(rd.GetInt64(0),rd.GetInt64(1),rd.GetInt32(2))]=rd.GetDecimal(3);
         }
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant,id_material,expected_date-@c::date,SUM(tons) FROM materialiq.purchase
+            SELECT id_plant,id_material,expected_date-@c::date,SUM(tons) FROM materialiq_demo.purchase
             WHERE status='In transit' AND purchase_date<=@c
               AND expected_date BETWEEN @c::date+1 AND @c::date+7
               AND (@p::bigint IS NULL OR id_plant=@p)
@@ -97,7 +97,7 @@ public partial class MaterialIqRepositorioPostgres
         }
         var history = new Dictionary<(long,long,DayOfWeek),List<decimal>>();
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant,id_material,use_date,SUM(tons) FROM materialiq.consumption
+            SELECT id_plant,id_material,use_date,SUM(tons) FROM materialiq_demo.consumption
             WHERE use_date BETWEEN @c::date-27 AND @c AND (@p::bigint IS NULL OR id_plant=@p)
             GROUP BY id_plant,id_material,use_date", cn))
         {
@@ -114,10 +114,10 @@ public partial class MaterialIqRepositorioPostgres
         await using (var cmd = new NpgsqlCommand(@"
             SELECT pm.id_plant,pm.id_material,p.name,m.mat_number,m.name,pm.safety_stock_t,
                    pm.purchase_lot_t,pm.max_capacity_t,pm.lead_time_days,pm.assigned_supplier_id,ps.id_supplier
-            FROM materialiq.plant_material pm
-            JOIN materialiq.plant p ON p.id_plant=pm.id_plant AND p.is_active
-            JOIN materialiq.material m ON m.id_material=pm.id_material AND m.is_active
-            LEFT JOIN materialiq.plan_selection ps ON ps.id_plant=pm.id_plant AND ps.id_material=pm.id_material AND ps.cutoff=@c
+            FROM materialiq_demo.plant_material pm
+            JOIN materialiq_demo.plant p ON p.id_plant=pm.id_plant AND p.is_active
+            JOIN materialiq_demo.material m ON m.id_material=pm.id_material AND m.is_active
+            LEFT JOIN materialiq_demo.plan_selection ps ON ps.id_plant=pm.id_plant AND ps.id_material=pm.id_material AND ps.cutoff=@c
             WHERE (@p::bigint IS NULL OR pm.id_plant=@p) ORDER BY p.name,m.mat_number",cn))
         {
             cmd.Parameters.AddWithValue("c",corte.Date); cmd.Parameters.AddWithValue("p",(object?)plantId??DBNull.Value);
@@ -160,27 +160,27 @@ public partial class MaterialIqRepositorioPostgres
             return Resultado.Mal("Select a plant, material, planning date and reason (1–300 characters).");
         await using var cn=await AbrirAsync(ct);
         await using var tx=await cn.BeginTransactionAsync(ct);
-        await using(var check=new NpgsqlCommand("SELECT 1 FROM materialiq.plant_material WHERE id_plant=@p AND id_material=@m FOR UPDATE",cn,tx))
+        await using(var check=new NpgsqlCommand("SELECT 1 FROM materialiq_demo.plant_material WHERE id_plant=@p AND id_material=@m FOR UPDATE",cn,tx))
         {
             check.Parameters.AddWithValue("p",req.IdPlant);check.Parameters.AddWithValue("m",req.IdMaterial);
             if(await check.ExecuteScalarAsync(ct)==null)return Resultado.Mal("Plant/material assignment not found.");
         }
         if(req.IdSupplier!=null)
         {
-            await using var check=new NpgsqlCommand(@"SELECT 1 FROM materialiq.supplier_rate r
-                JOIN materialiq.supplier s ON s.id_supplier=r.id_supplier AND s.is_active
+            await using var check=new NpgsqlCommand(@"SELECT 1 FROM materialiq_demo.supplier_rate r
+                JOIN materialiq_demo.supplier s ON s.id_supplier=r.id_supplier AND s.is_active
                 WHERE r.id_plant=@p AND r.id_material=@m AND r.id_supplier=@s AND r.effective_date<=@c LIMIT 1",cn,tx);
             check.Parameters.AddWithValue("p",req.IdPlant);check.Parameters.AddWithValue("m",req.IdMaterial);
             check.Parameters.AddWithValue("s",req.IdSupplier.Value);check.Parameters.AddWithValue("c",req.Cutoff.Date);
             if(await check.ExecuteScalarAsync(ct)==null)return Resultado.Mal("Supplier has no effective rate for this plant and material.");
         }
         string? old=null;
-        await using(var cmd=new NpgsqlCommand("SELECT id_supplier::text FROM materialiq.plan_selection WHERE id_plant=@p AND id_material=@m AND cutoff=@c",cn,tx))
+        await using(var cmd=new NpgsqlCommand("SELECT id_supplier::text FROM materialiq_demo.plan_selection WHERE id_plant=@p AND id_material=@m AND cutoff=@c",cn,tx))
         {
             cmd.Parameters.AddWithValue("p",req.IdPlant);cmd.Parameters.AddWithValue("m",req.IdMaterial);cmd.Parameters.AddWithValue("c",req.Cutoff.Date);
             old=(await cmd.ExecuteScalarAsync(ct)) as string;
         }
-        await using(var cmd=new NpgsqlCommand(@"INSERT INTO materialiq.plan_selection(id_plant,id_material,cutoff,id_supplier,reason,updated_by)
+        await using(var cmd=new NpgsqlCommand(@"INSERT INTO materialiq_demo.plan_selection(id_plant,id_material,cutoff,id_supplier,reason,updated_by)
             VALUES(@p,@m,@c,@s,@r,@u) ON CONFLICT(id_plant,id_material,cutoff)
             DO UPDATE SET id_supplier=EXCLUDED.id_supplier,reason=EXCLUDED.reason,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP",cn,tx))
         {

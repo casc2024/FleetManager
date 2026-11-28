@@ -28,7 +28,7 @@
     aside.innerHTML = `
       <div class="sb-brand"><img src="${LOGO}" alt="JCK"></div>
       <div class="sb-section">Menu</div>
-      ${link("/", "Dashboard")}
+      ${me && !me.materialIqOnly ? link("/", "Dashboard") : ""}
       ${me && me.isAdmin ? link("/mixer", "Mixer Fleet") : ""}
       ${me && me.isAdmin ? link("/users", "Users") : ""}
       ${me && (me.isAdmin || me.canQuotes) ? link("/quotes", "Quotes") : ""}

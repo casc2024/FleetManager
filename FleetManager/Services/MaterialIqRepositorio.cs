@@ -41,9 +41,9 @@ public interface IMaterialIqRepositorio
 }
 
 /// <summary>
-/// Npgsql access to the NEW "materialiq" schema only. Nothing here reads or
+/// Npgsql access to the "materialiq_demo" schema only. Nothing here reads or
 /// writes fleet / seguridad / mezcladoras. Every mutation is logged to
-/// materialiq.change_log with the signed-in user and client IP.
+/// materialiq_demo.change_log with the signed-in user and client IP.
 /// </summary>
 public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
 {
@@ -69,7 +69,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
     public async Task VerificarConexionAsync(CancellationToken ct = default)
     {
         await using var cn = await AbrirAsync(ct);
-        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM materialiq.material", cn);
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM materialiq_demo.material", cn);
         await cmd.ExecuteScalarAsync(ct);
     }
 
@@ -78,7 +78,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
     {
         if (entity != "plan_selection") return; // Business tables are audited transactionally by the database trigger.
         await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.change_log (entity, entity_id, action, field, old_value, new_value, reason, changed_by, changed_ip)
+            INSERT INTO materialiq_demo.change_log (entity, entity_id, action, field, old_value, new_value, reason, changed_by, changed_ip)
             VALUES (@e, @id, @a, @f, @o, @n, @r, @u, NULLIF(@ip,'')::inet)", cn, tx);
         cmd.Parameters.AddWithValue("e", entity);
         cmd.Parameters.AddWithValue("id", (object?)entityId ?? DBNull.Value);
@@ -100,7 +100,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         var lista = new List<MqPlanta>();
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id_plant, code, name FROM materialiq.plant WHERE is_active ORDER BY name", cn);
+            "SELECT id_plant, code, name FROM materialiq_demo.plant WHERE is_active ORDER BY name", cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         while (await rd.ReadAsync(ct))
             lista.Add(new MqPlanta { IdPlant = rd.GetInt64(0), Code = rd.GetString(1), Name = rd.GetString(2) });
@@ -112,7 +112,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         var lista = new List<object>();
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id_material, mat_number, name, category, unit, density FROM materialiq.material WHERE is_active ORDER BY mat_number", cn);
+            "SELECT id_material, mat_number, name, category, unit, density FROM materialiq_demo.material WHERE is_active ORDER BY mat_number", cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         while (await rd.ReadAsync(ct))
             lista.Add(new { idMaterial = rd.GetInt64(0), matNumber = rd.GetString(1), name = rd.GetString(2),
@@ -125,7 +125,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         var lista = new List<object>();
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id_supplier, name FROM materialiq.supplier WHERE is_active ORDER BY name", cn);
+            "SELECT id_supplier, name FROM materialiq_demo.supplier WHERE is_active ORDER BY name", cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         while (await rd.ReadAsync(ct))
             lista.Add(new { idSupplier = rd.GetInt64(0), name = rd.GetString(1) });
@@ -141,7 +141,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         var baseBal = new Dictionary<(long, long), (DateTime date, decimal q, decimal? v)>();
         await using (var cmd = new NpgsqlCommand(@"
             SELECT DISTINCT ON (id_plant, id_material) id_plant, id_material, balance_date, tons, value_usd
-            FROM materialiq.closing_balance
+            FROM materialiq_demo.closing_balance
             WHERE balance_date <= @c AND (@p::bigint IS NULL OR id_plant = @p)
             ORDER BY id_plant, id_material, balance_date DESC", cn))
         {
@@ -162,7 +162,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         }
         await using (var cmd = new NpgsqlCommand(@"
             SELECT id_plant, id_material, received_date, tons, product_price_t + freight_t
-            FROM materialiq.purchase
+            FROM materialiq_demo.purchase
             WHERE status = 'Received' AND received_date IS NOT NULL AND received_date <= @c
               AND (@p::bigint IS NULL OR id_plant = @p)", cn))
         {
@@ -173,7 +173,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
                 Add((rd.GetInt64(0), rd.GetInt64(1)), rd.GetDateTime(2), true, rd.GetDecimal(3), rd.GetDecimal(4));
         }
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant, id_material, use_date, tons FROM materialiq.consumption
+            SELECT id_plant, id_material, use_date, tons FROM materialiq_demo.consumption
             WHERE use_date <= @c AND (@p::bigint IS NULL OR id_plant = @p)", cn))
         {
             cmd.Parameters.AddWithValue("c", corte.Date);
@@ -212,7 +212,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
 
         var inbound = new Dictionary<(long, long), decimal>();
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant, id_material, SUM(tons) FROM materialiq.purchase
+            SELECT id_plant, id_material, SUM(tons) FROM materialiq_demo.purchase
             WHERE status = 'In transit' AND purchase_date <= @c AND expected_date = @c::date + 1 AND (@p::bigint IS NULL OR id_plant = @p)
             GROUP BY id_plant, id_material", cn))
         {
@@ -224,7 +224,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
 
         var demanda = new Dictionary<(long, long), decimal>();
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant, id_material, tons FROM materialiq.demand
+            SELECT id_plant, id_material, tons FROM materialiq_demo.demand
             WHERE demand_date = @c::date + 1 AND (@p::bigint IS NULL OR id_plant = @p)", cn))
         {
             cmd.Parameters.AddWithValue("c", corte.Date);
@@ -241,7 +241,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         // confirmed demand over the next 7 days per plant/material (for working capital and plan status)
         var dem7 = new Dictionary<(long, long), (decimal sum, int days)>();
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT id_plant, id_material, SUM(tons), COUNT(*) FROM materialiq.demand
+            SELECT id_plant, id_material, SUM(tons), COUNT(*) FROM materialiq_demo.demand
             WHERE demand_date BETWEEN @c::date + 1 AND @c::date + 7 AND (@p::bigint IS NULL OR id_plant = @p)
             GROUP BY id_plant, id_material", cn))
         {
@@ -255,9 +255,9 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using (var cmd = new NpgsqlCommand(@"
             SELECT pl.id_plant, pl.name, m.id_material, m.mat_number, m.name, m.unit,
                    pm.safety_stock_t, pm.purchase_lot_t, pm.max_capacity_t
-            FROM materialiq.plant_material pm
-            JOIN materialiq.plant pl ON pl.id_plant = pm.id_plant AND pl.is_active
-            JOIN materialiq.material m ON m.id_material = pm.id_material AND m.is_active
+            FROM materialiq_demo.plant_material pm
+            JOIN materialiq_demo.plant pl ON pl.id_plant = pm.id_plant AND pl.is_active
+            JOIN materialiq_demo.material m ON m.id_material = pm.id_material AND m.is_active
             WHERE (@p::bigint IS NULL OR pm.id_plant = @p)
             ORDER BY pl.name, m.mat_number", cn))
         {
@@ -296,7 +296,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
     {
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
-            SELECT COALESCE(SUM(tons * (product_price_t + freight_t)), 0) FROM materialiq.purchase
+            SELECT COALESCE(SUM(tons * (product_price_t + freight_t)), 0) FROM materialiq_demo.purchase
             WHERE status <> 'Voided' AND purchase_date <= @c AND (@p::bigint IS NULL OR id_plant = @p)", cn);
         cmd.Parameters.AddWithValue("c", corte.Date);
         cmd.Parameters.AddWithValue("p", (object?)plantId ?? DBNull.Value);
@@ -309,10 +309,10 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
             SELECT pm.id_plant, pl.name, pm.id_material, m.mat_number, m.name, m.unit, m.density, d.tons, d.production_cy, d.dosage_t_cy
-            FROM materialiq.plant_material pm
-            JOIN materialiq.plant pl ON pl.id_plant = pm.id_plant AND pl.is_active
-            JOIN materialiq.material m ON m.id_material = pm.id_material AND m.is_active
-            LEFT JOIN materialiq.demand d ON d.id_plant = pm.id_plant AND d.id_material = pm.id_material AND d.demand_date = @f
+            FROM materialiq_demo.plant_material pm
+            JOIN materialiq_demo.plant pl ON pl.id_plant = pm.id_plant AND pl.is_active
+            JOIN materialiq_demo.material m ON m.id_material = pm.id_material AND m.is_active
+            LEFT JOIN materialiq_demo.demand d ON d.id_plant = pm.id_plant AND d.id_material = pm.id_material AND d.demand_date = @f
             WHERE (@p::bigint IS NULL OR pm.id_plant = @p)
             ORDER BY pl.name, m.mat_number", cn);
         cmd.Parameters.AddWithValue("f", fecha.Date);
@@ -336,10 +336,10 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
             SELECT pu.id_purchase, pl.name, m.mat_number, m.name, s.name, pu.purchase_date, pu.tons,
                    pu.product_price_t, pu.freight_t, pu.expected_date, pu.received_date, pu.status, pu.ticket_ref,
                    pu.id_plant, pu.id_material, pu.id_supplier
-            FROM materialiq.purchase pu
-            JOIN materialiq.plant pl ON pl.id_plant = pu.id_plant
-            JOIN materialiq.material m ON m.id_material = pu.id_material
-            LEFT JOIN materialiq.supplier s ON s.id_supplier = pu.id_supplier
+            FROM materialiq_demo.purchase pu
+            JOIN materialiq_demo.plant pl ON pl.id_plant = pu.id_plant
+            JOIN materialiq_demo.material m ON m.id_material = pu.id_material
+            LEFT JOIN materialiq_demo.supplier s ON s.id_supplier = pu.id_supplier
             WHERE pu.purchase_date BETWEEN @d AND @h AND (@p::bigint IS NULL OR pu.id_plant = @p)
             ORDER BY pu.purchase_date DESC, pu.id_purchase DESC", cn);
         cmd.Parameters.AddWithValue("d", desde.Date);
@@ -367,10 +367,10 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
             SELECT r.id_rate, pl.name, m.mat_number, m.name, s.name, r.effective_date, r.product_price_t, r.freight_t, r.origin, r.approved, r.id_plant, r.id_material, r.id_supplier
-            FROM materialiq.supplier_rate r
-            JOIN materialiq.plant pl ON pl.id_plant = r.id_plant
-            JOIN materialiq.material m ON m.id_material = r.id_material
-            JOIN materialiq.supplier s ON s.id_supplier = r.id_supplier
+            FROM materialiq_demo.supplier_rate r
+            JOIN materialiq_demo.plant pl ON pl.id_plant = r.id_plant
+            JOIN materialiq_demo.material m ON m.id_material = r.id_material
+            JOIN materialiq_demo.supplier s ON s.id_supplier = r.id_supplier
             WHERE (@p::bigint IS NULL OR r.id_plant = @p)
             ORDER BY pl.name, m.mat_number, r.effective_date DESC", cn);
         cmd.Parameters.AddWithValue("p", (object?)plantId ?? DBNull.Value);
@@ -390,9 +390,9 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var cmd = new NpgsqlCommand(@"
             SELECT pm.id_plant, pl.name, pm.id_material, m.mat_number, m.name,
                    pm.safety_stock_t, pm.max_capacity_t, pm.lead_time_days, pm.purchase_lot_t, pm.assigned_supplier_id
-            FROM materialiq.plant_material pm
-            JOIN materialiq.plant pl ON pl.id_plant = pm.id_plant
-            JOIN materialiq.material m ON m.id_material = pm.id_material
+            FROM materialiq_demo.plant_material pm
+            JOIN materialiq_demo.plant pl ON pl.id_plant = pm.id_plant
+            JOIN materialiq_demo.material m ON m.id_material = pm.id_material
             WHERE (@p::bigint IS NULL OR pm.id_plant = @p)
             ORDER BY pl.name, m.mat_number", cn);
         cmd.Parameters.AddWithValue("p", (object?)plantId ?? DBNull.Value);
@@ -421,7 +421,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using (var cmd = new NpgsqlCommand($@"
             SELECT m.mat_number, m.name, SUM(pu.tons) AS t, SUM(pu.tons*(pu.product_price_t+pu.freight_t)) AS u,
                    SUM(pu.tons*pu.product_price_t), SUM(pu.tons*pu.freight_t)
-            FROM materialiq.purchase pu JOIN materialiq.material m ON m.id_material = pu.id_material
+            FROM materialiq_demo.purchase pu JOIN materialiq_demo.material m ON m.id_material = pu.id_material
             WHERE {filtro} AND (@p::bigint IS NULL OR pu.id_plant = @p) AND (@m::bigint IS NULL OR pu.id_material=@m)
             GROUP BY m.mat_number, m.name ORDER BY t DESC", cn))
         {
@@ -435,7 +435,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using (var cmd = new NpgsqlCommand($@"
             SELECT pl.name, SUM(pu.tons) AS t, SUM(pu.tons*(pu.product_price_t+pu.freight_t)) AS u,
                    SUM(pu.tons*pu.product_price_t), SUM(pu.tons*pu.freight_t)
-            FROM materialiq.purchase pu JOIN materialiq.plant pl ON pl.id_plant = pu.id_plant
+            FROM materialiq_demo.purchase pu JOIN materialiq_demo.plant pl ON pl.id_plant = pu.id_plant
             WHERE {filtro} AND (@p::bigint IS NULL OR pu.id_plant = @p) AND (@m::bigint IS NULL OR pu.id_material=@m)
             GROUP BY pl.name ORDER BY t DESC", cn))
         {
@@ -455,7 +455,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
             SELECT changed_at, entity, entity_id, action, field, old_value, new_value, reason, changed_by, host(changed_ip), plant_name, material_name, supplier_name, ticket_ref
-            FROM materialiq.change_log
+            FROM materialiq_demo.change_log
             WHERE changed_at >= @d::date AND changed_at < @h::date + 1
               AND (@e = '' OR entity = @e)
             ORDER BY changed_at DESC, id DESC LIMIT 1000", cn);
@@ -488,7 +488,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.demand (id_plant, id_material, demand_date, tons, production_cy, dosage_t_cy, updated_by)
+            INSERT INTO materialiq_demo.demand (id_plant, id_material, demand_date, tons, production_cy, dosage_t_cy, updated_by)
             VALUES (@pl, @m, @d, @t, @cy, @do, @u)
             ON CONFLICT (id_plant, id_material, demand_date)
             DO UPDATE SET tons = EXCLUDED.tons, production_cy = EXCLUDED.production_cy,
@@ -523,7 +523,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         long id;
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.purchase (id_plant, id_material, id_supplier, purchase_date, tons, product_price_t, freight_t,
+            INSERT INTO materialiq_demo.purchase (id_plant, id_material, id_supplier, purchase_date, tons, product_price_t, freight_t,
                                              expected_date, received_date, status, ticket_ref, created_by)
             VALUES (@pl, @m, @s, @pd, @t, @pp, @fr, @ed, @rd, @st, @tk, @u) RETURNING id_purchase", cn, tx))
         {
@@ -553,7 +553,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            UPDATE materialiq.purchase SET status = 'Received',
+            UPDATE materialiq_demo.purchase SET status = 'Received',
                    received_date = COALESCE(@rd, received_date, purchase_date),
                    ticket_ref = COALESCE(@tk, ticket_ref), updated_by = @u, updated_at = CURRENT_TIMESTAMP
             WHERE id_purchase = @id AND status = 'In transit'", cn, tx))
@@ -584,7 +584,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            UPDATE materialiq.purchase SET id_plant=@pl, id_material=@m, id_supplier=@s, purchase_date=@pd, tons=@t, product_price_t=@pp, freight_t=@fr,
+            UPDATE materialiq_demo.purchase SET id_plant=@pl, id_material=@m, id_supplier=@s, purchase_date=@pd, tons=@t, product_price_t=@pp, freight_t=@fr,
                    expected_date=@ed, status=@st, received_date = CASE WHEN @st='Received' THEN COALESCE(@rd, received_date, @pd) ELSE NULL END,
                    ticket_ref=@tk, edit_reason=@re, updated_by=@u, updated_at=CURRENT_TIMESTAMP
             WHERE id_purchase=@id AND status <> 'Voided'", cn, tx))
@@ -626,8 +626,8 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await ContextoInventarioAsync(cn, tx, usuario, ip, new { Reason = reason }, ct);
         // Restore: back to Received if it had a received_date, otherwise In transit.
         var sql = nuevo != null
-            ? "UPDATE materialiq.purchase SET status=@st, updated_by=@u, updated_at=CURRENT_TIMESTAMP WHERE id_purchase=@id"
-            : "UPDATE materialiq.purchase SET status = CASE WHEN received_date IS NOT NULL THEN 'Received' ELSE 'In transit' END, updated_by=@u, updated_at=CURRENT_TIMESTAMP WHERE id_purchase=@id AND status='Voided'";
+            ? "UPDATE materialiq_demo.purchase SET status=@st, updated_by=@u, updated_at=CURRENT_TIMESTAMP WHERE id_purchase=@id"
+            : "UPDATE materialiq_demo.purchase SET status = CASE WHEN received_date IS NOT NULL THEN 'Received' ELSE 'In transit' END, updated_by=@u, updated_at=CURRENT_TIMESTAMP WHERE id_purchase=@id AND status='Voided'";
         await using (var cmd = new NpgsqlCommand(sql, cn, tx))
         {
             if (nuevo != null) cmd.Parameters.AddWithValue("st", nuevo);
@@ -649,7 +649,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.closing_balance (id_plant, id_material, balance_date, tons, value_usd, created_by)
+            INSERT INTO materialiq_demo.closing_balance (id_plant, id_material, balance_date, tons, value_usd, created_by)
             VALUES (@pl, @m, @d, @t, @v, @u)
             ON CONFLICT (id_plant, id_material, balance_date)
             DO UPDATE SET tons = EXCLUDED.tons, value_usd = EXCLUDED.value_usd, created_by = EXCLUDED.created_by, source_file = NULL, source_sheet = NULL, source_cell = NULL", cn, tx))
@@ -675,7 +675,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         long id;
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.consumption (id_plant, id_material, use_date, tons, created_by)
+            INSERT INTO materialiq_demo.consumption (id_plant, id_material, use_date, tons, created_by)
             VALUES (@pl, @m, @d, @t, @u) RETURNING id_consumption", cn, tx))
         {
             cmd.Parameters.AddWithValue("pl", req.IdPlant);
@@ -699,7 +699,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.plant_material (id_plant, id_material, safety_stock_t, max_capacity_t, lead_time_days, purchase_lot_t, assigned_supplier_id, updated_by)
+            INSERT INTO materialiq_demo.plant_material (id_plant, id_material, safety_stock_t, max_capacity_t, lead_time_days, purchase_lot_t, assigned_supplier_id, updated_by)
             VALUES (@pl, @m, @s, @cap, @ld, @lot, @as, @u)
             ON CONFLICT (id_plant, id_material)
             DO UPDATE SET safety_stock_t=EXCLUDED.safety_stock_t, max_capacity_t=EXCLUDED.max_capacity_t,
@@ -732,7 +732,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         try
         {
             await using var cmd = new NpgsqlCommand(
-                "INSERT INTO materialiq.supplier (name, created_by) VALUES (@n, @u) RETURNING id_supplier", cn, tx);
+                "INSERT INTO materialiq_demo.supplier (name, created_by) VALUES (@n, @u) RETURNING id_supplier", cn, tx);
             cmd.Parameters.AddWithValue("n", name);
             cmd.Parameters.AddWithValue("u", usuario);
             id = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
@@ -752,7 +752,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         long id;
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.supplier_rate (id_plant, id_material, id_supplier, effective_date, product_price_t, freight_t, origin, approved, created_by)
+            INSERT INTO materialiq_demo.supplier_rate (id_plant, id_material, id_supplier, effective_date, product_price_t, freight_t, origin, approved, created_by)
             VALUES (@pl, @m, @s, @d, @pp, @fr, @o, @ap, @u) RETURNING id_rate", cn, tx))
         {
             cmd.Parameters.AddWithValue("pl", req.IdPlant);
@@ -777,7 +777,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
-        await using (var cmd = new NpgsqlCommand("UPDATE materialiq.supplier_rate SET approved = TRUE WHERE id_rate = @id", cn, tx))
+        await using (var cmd = new NpgsqlCommand("UPDATE materialiq_demo.supplier_rate SET approved = TRUE WHERE id_rate = @id", cn, tx))
         {
             cmd.Parameters.AddWithValue("id", req.Id);
             if (await cmd.ExecuteNonQueryAsync(ct) == 0) return Resultado.Mal("Rate not found.");
@@ -800,7 +800,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         try
         {
             await using var cmd = new NpgsqlCommand(
-                "INSERT INTO materialiq.plant (code, name, created_by) VALUES (@c, @n, @u) RETURNING id_plant", cn, tx);
+                "INSERT INTO materialiq_demo.plant (code, name, created_by) VALUES (@c, @n, @u) RETURNING id_plant", cn, tx);
             cmd.Parameters.AddWithValue("c", code);
             cmd.Parameters.AddWithValue("n", name);
             cmd.Parameters.AddWithValue("u", usuario);
@@ -830,7 +830,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         try
         {
             await using var cmd = new NpgsqlCommand(
-                "INSERT INTO materialiq.material (mat_number, name, category, unit, density, created_by) VALUES (@n, @nm, @c, @u, @d, @usr) RETURNING id_material", cn, tx);
+                "INSERT INTO materialiq_demo.material (mat_number, name, category, unit, density, created_by) VALUES (@n, @nm, @c, @u, @d, @usr) RETURNING id_material", cn, tx);
             cmd.Parameters.AddWithValue("n", num);
             cmd.Parameters.AddWithValue("nm", name);
             cmd.Parameters.AddWithValue("c", cat);
@@ -852,7 +852,7 @@ public partial class MaterialIqRepositorioPostgres : IMaterialIqRepositorio
         await using var tx = await cn.BeginTransactionAsync(ct);
         await ContextoInventarioAsync(cn, tx, usuario, ip, req, ct);
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO materialiq.plant_material (id_plant, id_material, safety_stock_t, purchase_lot_t, lead_time_days, updated_by)
+            INSERT INTO materialiq_demo.plant_material (id_plant, id_material, safety_stock_t, purchase_lot_t, lead_time_days, updated_by)
             VALUES (@pl, @m, 0, 25, 1, @u) ON CONFLICT (id_plant, id_material) DO NOTHING", cn, tx))
         {
             cmd.Parameters.AddWithValue("pl", req.IdPlant);

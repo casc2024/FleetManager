@@ -29,7 +29,7 @@ public class MaterialIqModelController : Controller
     public async Task<IActionResult> Events(CancellationToken ct)
     {
         await using var cn=new NpgsqlConnection(_connection);await cn.OpenAsync(ct);
-        await using var cmd=new NpgsqlCommand("SELECT id,type,data::text,created FROM materialiq.model_event ORDER BY created,id",cn);
+        await using var cmd=new NpgsqlCommand("SELECT id,type,data::text,created FROM materialiq_demo.model_event ORDER BY created,id",cn);
         await using var reader=await cmd.ExecuteReaderAsync(ct);
         var events=new List<object>();
         while(await reader.ReadAsync(ct))
@@ -133,7 +133,7 @@ public class MaterialIqModelController : Controller
         }
         if (request.Type == "purchaseEdit" && data["replacement"] is JsonObject replacement)
             replacement.Remove("suggestionId"); // A correction cannot rewrite the origin of the original purchase.
-        await using var cmd=new NpgsqlCommand(@"INSERT INTO materialiq.model_event(id,type,data,actor_username,created)
+        await using var cmd=new NpgsqlCommand(@"INSERT INTO materialiq_demo.model_event(id,type,data,actor_username,created)
             VALUES(@id,@type,@data,@actor,clock_timestamp()) ON CONFLICT(id) DO NOTHING RETURNING created",cn,tx);
         cmd.Parameters.AddWithValue("id",id);
         cmd.Parameters.AddWithValue("type",request.Type!);

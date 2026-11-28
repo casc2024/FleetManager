@@ -19,11 +19,11 @@ public static class MaterialIqSuggestionStore
 
     public static async Task<State> LoadAsync(NpgsqlConnection cn, NpgsqlTransaction tx, CancellationToken ct)
     {
-        await using var seedCommand = new NpgsqlCommand("SELECT data::text FROM materialiq.model_reference_seed WHERE id=1", cn, tx);
+        await using var seedCommand = new NpgsqlCommand("SELECT data::text FROM materialiq_demo.model_reference_seed WHERE id=1", cn, tx);
         var seedText = await seedCommand.ExecuteScalarAsync(ct) as string;
         if (seedText == null) throw new InvalidOperationException("MaterialIQ reference inventory is not installed.");
         var events = new List<MqModelEvent>();
-        await using var command = new NpgsqlCommand("SELECT id,type,data::text,created FROM materialiq.model_event ORDER BY created,id", cn, tx);
+        await using var command = new NpgsqlCommand("SELECT id,type,data::text,created FROM materialiq_demo.model_event ORDER BY created,id", cn, tx);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             events.Add(new(reader.GetGuid(0), reader.GetString(1), JsonNode.Parse(reader.GetString(2))!.AsObject(), reader.GetDateTime(3)));
@@ -45,7 +45,7 @@ public static class MaterialIqSuggestionStore
             if (previous != null && previous.Result.Fingerprint == calculation.Fingerprint) { result.Add(previous); continue; }
             var version = new MqSuggestionVersion(Guid.NewGuid(), (previous?.Version ?? 0) + 1, DateTime.UtcNow.ToString("O"), user, calculation);
             var data = JsonSerializer.SerializeToNode(version, MaterialIqSuggestions.Json)!.AsObject();
-            await using var command = new NpgsqlCommand("INSERT INTO materialiq.model_event(id,type,data,actor_username) VALUES(@id,'suggestionEvaluation',@data,@actor)", cn, tx);
+            await using var command = new NpgsqlCommand("INSERT INTO materialiq_demo.model_event(id,type,data,actor_username) VALUES(@id,'suggestionEvaluation',@data,@actor)", cn, tx);
             command.Parameters.AddWithValue("id", version.Id);
             command.Parameters.AddWithValue("data", NpgsqlDbType.Jsonb, data.ToJsonString());
             command.Parameters.AddWithValue("actor", user);

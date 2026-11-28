@@ -15,6 +15,8 @@ public static class IdentidadApp
         if (!long.TryParse(id, out var idUser)) return null;
         return new SessionUser
         {
+            MaterialIqOnly = user.HasClaim("auth_source",SeguridadDataSource.Schema),
+            IsMaterialIqAdmin = user.IsInRole(SeguridadDataSource.ModuleAdminRole),
             IdUser = idUser,
             Username = user.FindFirst(ClaimTypes.Name)?.Value ?? "",
             Name = user.FindFirst("FullName")?.Value ?? "",
@@ -42,12 +44,11 @@ public static class IdentidadApp
             new(ClaimTypes.Name, u.Username),
             new("FullName", $"{u.FirstName} {u.LastName}".Trim()),
             new(ClaimTypes.Email, u.Email),
-            new(ClaimTypes.Role, u.IsAdmin ? RolAdmin : "User")
+            new(ClaimTypes.Role, u.IsAdmin ? SeguridadDataSource.ModuleAdminRole : "User"),
+            new("auth_source",SeguridadDataSource.Schema)
         };
         // Per-module permissions: let a non-admin reach a specific module.
-        if (u.CanQuotes) list.Add(new("perm", "quotes"));
         if (u.CanMaterialiq) list.Add(new("perm", "materialiq"));
-        if (u.CanDispatch) list.Add(new("perm", "dispatch"));
         return list;
     }
 }

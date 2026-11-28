@@ -12,9 +12,9 @@ var port = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(port))
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllersWithViews(o=>o.Filters.Add<SeguridadDemoScope>());
 
-// --- Seguridad: login por cookie + mantenedor de usuarios (esquema "seguridad") ---
+// Security demo: isolated accounts and MaterialIQ-only scoped permissions.
 builder.Services.AddSingleton<ISeguridadRepositorio, SeguridadRepositorioPostgres>();
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -24,10 +24,11 @@ builder.Services
         o.AccessDeniedPath = "/login";
         o.ExpireTimeSpan = TimeSpan.FromDays(7);
         o.SlidingExpiration = true;
-        o.Cookie.Name = "FleetAuth";
+        o.Cookie.Name = SeguridadDataSource.CookieName;
         o.Cookie.HttpOnly = true;
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.Events.OnValidatePrincipal=SeguridadDataSource.ValidatePrincipal;
         // Las llamadas a /api deben recibir 401/403 (JSON), no una redirección al HTML de login.
         o.Events.OnRedirectToLogin = ctx =>
         {
@@ -56,7 +57,7 @@ builder.Services.AddAuthorization(o =>
 // Acceso a datos: siempre PostgreSQL (cadena en appsettings.json o variable DATABASE_URL)
 builder.Services.AddSingleton<IFlotaRepositorio, FlotaRepositorioPostgres>();
 
-// MaterialIQ (esquema "materialiq", nuevo): solo lectura en esta versión
+// MaterialIQ uses the isolated demo schema for all reads and writes.
 builder.Services.AddSingleton<IMaterialIqRepositorio, MaterialIqRepositorioPostgres>();
 
 // Dispatch & Ticket Management (esquema "dispatch", nuevo): órdenes de despacho + SMS (Twilio) + tickets
@@ -114,15 +115,15 @@ try { await app.Services.GetRequiredService<ISeguridadRepositorio>().VerificarCo
 catch (Exception ex)
 {
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Seguridad")
-       .LogWarning("Módulo de seguridad no disponible ({msg}). Ejecute db/seguridad_esquema.sql en la base.", ex.Message);
+       .LogWarning("Módulo de seguridad demo no disponible ({msg}). Verifique el esquema seguridad_demo.", ex.Message);
 }
 
-// MaterialIQ (esquema "materialiq"): opcional; si no existe, la app igual arranca
+// MaterialIQ (materialiq_demo) is optional; the rest of the app can still start.
 try { await app.Services.GetRequiredService<IMaterialIqRepositorio>().VerificarConexionAsync(); }
 catch (Exception ex)
 {
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("MaterialIQ")
-       .LogWarning("Módulo MaterialIQ no disponible ({msg}). Ejecute db/materialiq_esquema.sql en la base.", ex.Message);
+       .LogWarning("Módulo MaterialIQ no disponible ({msg}). Verifique el esquema materialiq_demo y sus datos demo.", ex.Message);
 }
 
 // Dispatch (esquema "dispatch"): opcional; si no existe, la app igual arranca

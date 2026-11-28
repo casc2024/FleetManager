@@ -17,7 +17,7 @@ public class CuentaController : Controller
     [HttpGet("/login")]
     [AllowAnonymous]
     public IActionResult Login()
-        => User.Identity?.IsAuthenticated == true ? Redirect("/") : View();
+        => User.Identity?.IsAuthenticated == true ? Redirect("/materialiq") : View();
 
     // POST /api/auth/login
     [HttpPost("/api/auth/login")]
@@ -34,7 +34,7 @@ public class CuentaController : Controller
             new System.Security.Claims.ClaimsPrincipal(identity),
             new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.AddDays(7) });
 
-        return Json(Resultado.Bien("Signed in.", new { isAdmin = user.IsAdmin }));
+        return Json(Resultado.Bien("Signed in.", new { isAdmin = false,isMaterialIqAdmin=user.IsAdmin,redirectUrl="/materialiq" }));
     }
 
     // POST /api/auth/logout
@@ -50,6 +50,6 @@ public class CuentaController : Controller
     public IActionResult Yo()
     {
         var u = User.Usuario();
-        return u == null ? Unauthorized() : Json(new { u.Username, u.Name, u.Email, u.IsAdmin, u.CanQuotes, u.CanMaterialiq, u.CanDispatch });
+        return u == null ? Unauthorized() : Json(new { u.Username, u.Name, u.Email, u.IsAdmin, u.CanQuotes, u.CanMaterialiq, u.CanDispatch,u.MaterialIqOnly,u.IsMaterialIqAdmin });
     }
 }

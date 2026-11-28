@@ -23,7 +23,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password })
       });
-      if (res.ok) { window.location.href = "/"; return; }
+      if (res.ok) { const data=await res.json();window.location.href=data.datos?.redirectUrl||"/materialiq"; return; }
       // Un 5xx es un fallo del servidor (p. ej. la base sin el esquema), no una contraseña incorrecta.
       if (res.status >= 500) { showError("Server error. Check the application log and that the database schema is up to date."); return; }
       let msg = "Invalid username or password.";

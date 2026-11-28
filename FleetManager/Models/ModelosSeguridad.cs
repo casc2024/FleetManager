@@ -87,6 +87,8 @@ public class QuoteEmailRequest
 /// <summary>Who is signed in, for the top menu and to lock the audit identity.</summary>
 public class SessionUser
 {
+    public bool MaterialIqOnly { get; set; }
+    public bool IsMaterialIqAdmin { get; set; }
     public long IdUser { get; set; }
     public string Username { get; set; } = "";
     public string Name { get; set; } = "";

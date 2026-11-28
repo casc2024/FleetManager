@@ -5,7 +5,7 @@ using Npgsql;
 namespace FleetManager.Services;
 
 /// <summary>
-/// Npgsql implementation of login and user maintenance (schema "seguridad").
+/// Npgsql implementation of login and user maintenance (schema "seguridad_demo").
 /// Writes run inside a transaction that sets app.usuario / app.ip so the audit
 /// triggers record who changed each row and from where.
 /// </summary>
@@ -52,7 +52,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     public async Task VerificarConexionAsync(CancellationToken ct = default)
     {
         await using var cn = await AbrirAsync(ct);
-        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM seguridad.app_user WHERE is_active", cn);
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM seguridad_demo.app_user WHERE is_active", cn);
         var n = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
         _log.LogInformation("Security module connected. Active users: {n}", n);
     }
@@ -68,7 +68,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
             SELECT id_user, username, first_name, last_name, email, phone, document_number, is_admin, can_quotes, can_materialiq, can_dispatch, password_hash
-            FROM seguridad.app_user
+            FROM seguridad_demo.app_user
             WHERE lower(username) = lower(@u) AND is_active
             LIMIT 1", cn);
         cmd.Parameters.AddWithValue("u", username);
@@ -105,7 +105,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
         await using var cmd = new NpgsqlCommand(@"
             SELECT id_user, username, first_name, last_name, email, phone, document_number,
                    is_admin, is_active, created_at, created_by, updated_at, updated_by, can_quotes, can_materialiq, can_dispatch
-            FROM seguridad.app_user
+            FROM seguridad_demo.app_user
             WHERE is_active
             ORDER BY lower(first_name), lower(last_name)", cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
@@ -152,7 +152,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
             return Resultado.Mal("A user with that email already exists.");
 
         await using var cmd = new NpgsqlCommand(@"
-            INSERT INTO seguridad.app_user
+            INSERT INTO seguridad_demo.app_user
                 (username, first_name, last_name, email, phone, document_number, password_hash, is_admin, can_quotes, can_materialiq, can_dispatch, is_active)
             VALUES (@u, @fn, @ln, @e, @ph, @doc, @hash, @adm, @cq, @cm, @cd, TRUE)
             RETURNING id_user", cn, tx);
@@ -197,7 +197,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
         if (await ExisteEmailAsync(cn, tx, email, req.IdUser, ct))
             return Resultado.Mal("Another user already uses that email.");
 
-        var sql = @"UPDATE seguridad.app_user
+        var sql = @"UPDATE seguridad_demo.app_user
                        SET username = @u, first_name = @fn, last_name = @ln, email = @e,
                            phone = @ph, document_number = @doc, is_admin = @adm, can_quotes = @cq, can_materialiq = @cm, can_dispatch = @cd";
         var cambiaClave = !string.IsNullOrWhiteSpace(req.Password);
@@ -241,7 +241,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
             return Resultado.Mal("There must be at least one administrator.");
 
         await using var cmd = new NpgsqlCommand(
-            "UPDATE seguridad.app_user SET is_active = FALSE WHERE id_user = @id AND is_active", cn, tx);
+            "UPDATE seguridad_demo.app_user SET is_active = FALSE WHERE id_user = @id AND is_active", cn, tx);
         cmd.Parameters.AddWithValue("id", idUser);
         var filas = await cmd.ExecuteNonQueryAsync(ct);
 
@@ -255,7 +255,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     private static async Task<bool> ExisteUsernameAsync(NpgsqlConnection cn, NpgsqlTransaction tx, string username, long? exceptoId, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(@"
-            SELECT 1 FROM seguridad.app_user
+            SELECT 1 FROM seguridad_demo.app_user
             WHERE lower(username) = lower(@u) AND is_active AND (@id::bigint IS NULL OR id_user <> @id)
             LIMIT 1", cn, tx);
         cmd.Parameters.AddWithValue("u", username);
@@ -266,7 +266,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     private static async Task<bool> ExisteEmailAsync(NpgsqlConnection cn, NpgsqlTransaction tx, string email, long? exceptoId, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(@"
-            SELECT 1 FROM seguridad.app_user
+            SELECT 1 FROM seguridad_demo.app_user
             WHERE lower(email) = lower(@e) AND is_active AND (@id::bigint IS NULL OR id_user <> @id)
             LIMIT 1", cn, tx);
         cmd.Parameters.AddWithValue("e", email);
@@ -277,7 +277,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     private static async Task<bool?> EsAdminAsync(NpgsqlConnection cn, NpgsqlTransaction tx, long idUser, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(
-            "SELECT is_admin FROM seguridad.app_user WHERE id_user = @id AND is_active", cn, tx);
+            "SELECT is_admin FROM seguridad_demo.app_user WHERE id_user = @id AND is_active", cn, tx);
         cmd.Parameters.AddWithValue("id", idUser);
         var r = await cmd.ExecuteScalarAsync(ct);
         return r == null ? null : (bool)r;
@@ -286,7 +286,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     private static async Task<long> ContarAdminsAsync(NpgsqlConnection cn, NpgsqlTransaction tx, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(
-            "SELECT count(*) FROM seguridad.app_user WHERE is_admin AND is_active", cn, tx);
+            "SELECT count(*) FROM seguridad_demo.app_user WHERE is_admin AND is_active", cn, tx);
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
     }
 
@@ -329,7 +329,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
         var lista = new List<Recipient>();
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "SELECT id_recipient, name, email, is_active FROM seguridad.recipient WHERE is_active ORDER BY lower(name)", cn);
+            "SELECT id_recipient, name, email, is_active FROM seguridad_demo.recipient WHERE is_active ORDER BY lower(name)", cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
         while (await rd.ReadAsync(ct))
             lista.Add(new Recipient { IdRecipient = rd.GetInt64(0), Name = rd.GetString(1), Email = rd.GetString(2), IsActive = rd.GetBoolean(3) });
@@ -352,13 +352,13 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
 
         await using var cn = await AbrirAsync(ct);
         await using (var chk = new NpgsqlCommand(
-            "SELECT 1 FROM seguridad.recipient WHERE is_active AND lower(email) = lower(@e)", cn))
+            "SELECT 1 FROM seguridad_demo.recipient WHERE is_active AND lower(email) = lower(@e)", cn))
         {
             chk.Parameters.AddWithValue("e", email);
             if (await chk.ExecuteScalarAsync(ct) != null) return Resultado.Mal("A recipient with that email already exists.");
         }
         await using var cmd = new NpgsqlCommand(
-            "INSERT INTO seguridad.recipient (name, email, created_by) VALUES (@n, @e, @u) RETURNING id_recipient", cn);
+            "INSERT INTO seguridad_demo.recipient (name, email, created_by) VALUES (@n, @e, @u) RETURNING id_recipient", cn);
         cmd.Parameters.AddWithValue("n", name);
         cmd.Parameters.AddWithValue("e", email);
         cmd.Parameters.AddWithValue("u", usuario);
@@ -374,14 +374,14 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
 
         await using var cn = await AbrirAsync(ct);
         await using (var chk = new NpgsqlCommand(
-            "SELECT 1 FROM seguridad.recipient WHERE is_active AND lower(email) = lower(@e) AND id_recipient <> @id", cn))
+            "SELECT 1 FROM seguridad_demo.recipient WHERE is_active AND lower(email) = lower(@e) AND id_recipient <> @id", cn))
         {
             chk.Parameters.AddWithValue("e", email);
             chk.Parameters.AddWithValue("id", req.IdRecipient!.Value);
             if (await chk.ExecuteScalarAsync(ct) != null) return Resultado.Mal("Another recipient already uses that email.");
         }
         await using var cmd = new NpgsqlCommand(
-            "UPDATE seguridad.recipient SET name = @n, email = @e, updated_by = @u, updated_at = CURRENT_TIMESTAMP WHERE id_recipient = @id AND is_active", cn);
+            "UPDATE seguridad_demo.recipient SET name = @n, email = @e, updated_by = @u, updated_at = CURRENT_TIMESTAMP WHERE id_recipient = @id AND is_active", cn);
         cmd.Parameters.AddWithValue("n", name);
         cmd.Parameters.AddWithValue("e", email);
         cmd.Parameters.AddWithValue("u", usuario);
@@ -395,7 +395,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
         if (idRecipient <= 0) return Resultado.Mal("Recipient not specified.");
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "UPDATE seguridad.recipient SET is_active = FALSE, updated_by = @u, updated_at = CURRENT_TIMESTAMP WHERE id_recipient = @id AND is_active", cn);
+            "UPDATE seguridad_demo.recipient SET is_active = FALSE, updated_by = @u, updated_at = CURRENT_TIMESTAMP WHERE id_recipient = @id AND is_active", cn);
         cmd.Parameters.AddWithValue("u", usuario);
         cmd.Parameters.AddWithValue("id", idRecipient);
         var n = await cmd.ExecuteNonQueryAsync(ct);
@@ -406,7 +406,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
     {
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(
-            "SELECT email FROM seguridad.recipient WHERE id_recipient = @id AND is_active", cn);
+            "SELECT email FROM seguridad_demo.recipient WHERE id_recipient = @id AND is_active", cn);
         cmd.Parameters.AddWithValue("id", idRecipient);
         return await cmd.ExecuteScalarAsync(ct) as string;
     }
