@@ -18,7 +18,7 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
     async Task<IActionResult> Run(Func<Task<object?>> action)
     {
         try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
-        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql after db/dispatch_esquema.sql."});}
+        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql and db/dispatch_driver_profiles.sql after db/dispatch_esquema.sql."});}
         catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
     }
@@ -29,6 +29,8 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
     [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{order:long}")]public Task<IActionResult> Job(long order,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(order,req,U(),HttpContext.Ip(),ct));
     [HttpPost("review")]public Task<IActionResult> Review([FromBody]WorkspaceReview req,CancellationToken ct)=>Run(async()=>await repo.Review(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("ticket/{id:long}/review")]public Task<IActionResult> CorrectTicket(long id,[FromBody]WorkspaceTicketReview req,CancellationToken ct)=>Run(async()=>await repo.CorrectTicket(id,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("jobs/bulk")]public Task<IActionResult> BulkJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.BulkJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> Ticket([FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,U(),HttpContext.Ip(),ct));
     [HttpGet("timeline")]public Task<IActionResult> Timeline(long? project,long? order,long? job,CancellationToken ct)=>Run(async()=>await repo.Timeline(project,order,job,ct));
     [HttpGet("messages/{order:long}")]public Task<IActionResult> Messages(long order,long? job,CancellationToken ct)=>Run(async()=>await repo.Messages(order,job,ct));
@@ -69,15 +71,15 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
         using var memory=new MemoryStream();using(var zip=new ZipArchive(memory,ZipArchiveMode.Create,true)){foreach(var p in photos){var extension=p.Mime=="image/png"?"png":p.Mime=="image/webp"?"webp":"jpg";var entry=zip.CreateEntry($"ticket-{p.Id}.{extension}");await using var output=entry.Open();await output.WriteAsync(p.Bytes,ct);}}
         return File(memory.ToArray(),"application/zip",$"JCK-files-{order??job}.zip");
     }
-    [HttpGet("export")]public async Task<IActionResult> Export(string scope="all",long? order=null,CancellationToken ct=default)
+    [HttpGet("export")]public async Task<IActionResult> Export(string scope="all",long? order=null,CancellationToken ct=default,bool board=false,string? from=null,string? to=null,bool activeOnly=false,string? jobStatus=null,string? search=null,string? vendor=null,bool assignedOnly=false)
     {
-        var s=await repo.State(ct);var sheets=new List<MaterialIqExcel.Sheet>();
+        var s=await repo.State(ct);if(board&&DispatchBoardSelection.Apply(s,from,to,activeOnly,jobStatus,search,vendor,assignedOnly) is {} error)return BadRequest(new{mensaje=error});var sheets=new List<MaterialIqExcel.Sheet>();
         void Add(string title,string key,string[] fields,string[] headers){var rows=s[key]!.AsArray().OfType<JsonObject>().Where(x=>order==null||key=="orders"&&(long?)x["id"]==order||key!="orders"&&(long?)x["orderId"]==order).Select(x=>fields.Select(k=>JsonSerializer.SerializeToElement(x[k])).ToArray()).ToArray();sheets.Add(new(title,headers,rows));}
         if(scope is "projects" or "all")Add("Projects","projects",["id","customer","name","status","orderCount","completedJobs","ticketCount","deliveredTons","customerRate","vendorRate","driverRate"],["Project ID","Customer","Project","Status","Orders","Completed jobs","Tickets","Approved delivered tons","Customer rate USD","Vendor rate USD","Driver rate USD"]);
         if(scope!="projects"){
-            Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","vendorRate","driverRate","rateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Vendor rate USD","Driver rate USD","Rate unit"]);
+            if(scope!="jobs")Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","vendorRate","driverRate","rateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Vendor rate USD","Driver rate USD","Rate unit"]);
             Add("Jobs","jobs",["id","orderId","driverName","vendor","truck","trailer","status","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order ID","Driver","Vendor","Truck","Trailer","Status","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
-            Add("Tickets","tickets",["id","orderId","jobId","ticketNumber","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket ID","Order ID","Job ID","Ticket number","Load","Truck","Net tons","Status","Original photo","Captured at"]);
+            if(scope!="jobs")Add("Tickets","tickets",["id","orderId","jobId","ticketNumber","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket ID","Order ID","Job ID","Ticket number","Load","Truck","Net tons","Status","Original photo","Captured at"]);
         }
         var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);
         return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"JCK-Dispatch-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");

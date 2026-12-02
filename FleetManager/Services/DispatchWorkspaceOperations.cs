@@ -18,10 +18,20 @@ public partial class DispatchWorkspaceRepository
         var count=0;
         foreach(var ticket in tickets){
             if(req.All&&!CanBulkApprove(Text(ticket,"status")))continue;
-            if(req.Status=="Approved"&&Number(ticket,"netTons")==null){if(req.All)continue;return Resultado.Mal("Record a verified quantity before approving this load.");}
+            if(!req.All&&req.Revision!=null&&Id(ticket,"revision")!=req.Revision)return Resultado.Mal("Ticket changed. Reload before reviewing.");
+            if(req.Status=="Approved"){
+                var verified=ticket["review"]?["verifiedBy"]?.ToString();
+                if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_ticket<>@id AND lower(btrim(ticket_number))=lower(btrim(@n))",ct,("id",Id(ticket)),("n",Text(ticket,"ticketNumber")))>0){if(req.All)continue;return Resultado.Mal("Duplicate ticket number. Correct it before approval.");}
+                if(Text(ticket,"status")=="Flagged"||Text(ticket,"status")=="Rejected"||!Flag(ticket,"hasPhoto")||Number(ticket,"netTons") is not >0||(!req.Verified||req.All)&&string.IsNullOrEmpty(verified)){
+                    if(req.All)continue;return Resultado.Mal("Open ticket review, resolve flags and verify the original image before approval.");
+                }
+            }
             if(Text(ticket,"status")==req.Status)continue;
-            await Execute(cn,tx,"UPDATE dispatch.ticket SET status=@s WHERE id_ticket=@t",ct,("s",req.Status),("t",Id(ticket)));
+            await Execute(cn,tx,"UPDATE dispatch.ticket SET status=@s,revision=revision+1 WHERE id_ticket=@t",ct,("s",req.Status),("t",Id(ticket)));
             var after=(JsonObject)ticket.DeepClone();after["status"]=req.Status;
+            var review=after["review"] as JsonObject??new JsonObject();if(after["review"]==null)after["review"]=review;
+            review["verifiedBy"]=req.Status=="Approved"?user:null;review["verifiedAt"]=req.Status=="Approved"?DateTimeOffset.UtcNow.ToString("O"):null;
+            await Execute(cn,tx,"UPDATE dispatch.ticket SET review_data=@r::jsonb WHERE id_ticket=@t",ct,("r",review.ToJsonString()),("t",Id(ticket)));
             await Audit(cn,tx,"ticket",Id(ticket),ticket,after,user,ip,ct,(long?)Number(order,"projectId"),req.OrderId,(long?)Number(ticket,"jobId"));
             await Invalidate(cn,tx,(long?)Number(ticket,"jobId"),user,ip,ct);count++;
         }
@@ -50,7 +60,7 @@ public partial class DispatchWorkspaceRepository
         }
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var job=(await Rows(cn,tx,JobSelect+(token==null?" WHERE j.id_job=@j":" WHERE j.token=@token")+" FOR UPDATE OF j",ct,("j",req.JobId),("token",token??""))).OfType<JsonObject>().FirstOrDefault();
-        if(job==null)return Resultado.Mal("Job not found.");if(Text(job,"status")=="Cancelled"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
+        if(job==null)return Resultado.Mal("Job not found.");if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
         var orderId=Id(job,"orderId");var jobId=Id(job);var rate=Number(job,"vendorRate")??0;
         var freight=Charge(Text(job,"rateType"),rate,tons.Value,1,null);
@@ -88,7 +98,7 @@ public partial class DispatchWorkspaceRepository
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token"}){job.Remove(k);order.Remove(k);}
         var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j ORDER BY t.load_no",ct,("j",Id(job)));
-        foreach(var t in tickets.OfType<JsonObject>()){t.Remove("rate");t.Remove("freight");}
+        foreach(var t in tickets.OfType<JsonObject>()){t.Remove("rate");t.Remove("freight");t.Remove("review");}
         return new(){["job"]=job.DeepClone(),["order"]=order.DeepClone(),["tickets"]=tickets,["messages"]=await Messages(Id(order),Id(job),ct)};
     }
     public async Task<Resultado> MobileStatus(string token,string status,string? ip,CancellationToken ct)

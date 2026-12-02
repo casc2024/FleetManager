@@ -28,13 +28,13 @@ public partial class DispatchWorkspaceRepository
       FROM dispatch.dispatch_order o
       """;
     const string JobSelect="""
-      SELECT (j.data||jsonb_build_object('id',j.id_job,'orderId',j.id_order,'driverId',j.id_driver,'driverName',d.name,'driverPhone',d.phone,'token',j.token,'revision',j.revision,
-      'status',CASE WHEN j.is_legacy THEN o.status ELSE j.data->>'status' END,'orderStatus',o.status,'legacy',j.is_legacy,'createdAt',j.created_at,'updatedAt',j.updated_at))::text
+      SELECT (j.data||jsonb_build_object('id',j.id_job,'orderId',j.id_order,'driverId',j.id_driver,'driverName',d.name,'driverPhone',d.phone,'driverTimeZone',COALESCE(d.profile->>'timeZone','America/Chicago'),'token',j.token,'revision',j.revision,
+      'status',CASE WHEN j.is_legacy AND j.data->>'status'='Unassigned' THEN 'Unassigned' WHEN j.is_legacy THEN o.status ELSE j.data->>'status' END,'orderStatus',o.status,'legacy',j.is_legacy,'createdAt',j.created_at,'updatedAt',j.updated_at))::text
       FROM dispatch.job j JOIN dispatch.driver d ON d.id_driver=j.id_driver JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
       """;
     const string TicketSelect="""
       SELECT jsonb_build_object('id',t.id_ticket,'orderId',t.id_order,'jobId',COALESCE(t.id_job,legacy.id_job),'loadNo',t.load_no,'ticketNumber',COALESCE(t.ticket_number,''),'truck',COALESCE(t.truck,''),
-      'grossLb',t.gross_lb,'tareLb',t.tare_lb,'netTons',t.net_tons,'rate',t.rate,'freight',t.freight,'status',t.status,'hasPhoto',t.photo IS NOT NULL,'createdAt',t.created_at,'createdBy',t.created_by)::text
+      'grossLb',t.gross_lb,'tareLb',t.tare_lb,'netLb',t.net_lb,'netTons',t.net_tons,'rate',t.rate,'freight',t.freight,'status',t.status,'hasPhoto',t.photo IS NOT NULL,'revision',t.revision,'review',t.review_data,'createdAt',t.created_at,'createdBy',t.created_by)::text
       FROM dispatch.ticket t JOIN dispatch.dispatch_order o ON o.id_order=t.id_order
       LEFT JOIN dispatch.job legacy ON legacy.id_order=o.id_order AND legacy.id_driver=o.id_driver AND legacy.is_legacy
       """;
@@ -45,7 +45,7 @@ public partial class DispatchWorkspaceRepository
         var orders=await Rows(cn,tx,OrderSelect+" ORDER BY o.id_order DESC",ct);
         var jobs=await Rows(cn,tx,JobSelect+" ORDER BY j.id_job",ct);
         var tickets=await Rows(cn,tx,TicketSelect+" ORDER BY t.id_ticket",ct);
-        var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active)::text FROM dispatch.driver ORDER BY name",ct);
+        var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active,'firstName',profile->>'firstName','lastName',profile->>'lastName','email',profile->>'email','timeZone',COALESCE(profile->>'timeZone','America/Chicago'))::text FROM dispatch.driver ORDER BY name",ct);
         var locations=await Rows(cn,tx,"SELECT DISTINCT ON(id_job) jsonb_build_object('jobId',id_job,'latitude',latitude,'longitude',longitude,'accuracy',accuracy,'recordedAt',coalesce(captured_at,recorded_at))::text FROM dispatch.location ORDER BY id_job,coalesce(captured_at,recorded_at) DESC,id_location DESC",ct);
         Decorate(projects,orders,jobs,tickets);
         await tx.CommitAsync(ct);
@@ -158,6 +158,6 @@ public partial class DispatchWorkspaceRepository
     {
         await using(var exists=Command(cn,tx,"SELECT to_regclass('dispatch.job') IS NOT NULL")){if(await exists.ExecuteScalarAsync(ct) is not true)return;}
         await using var command=Command(cn,tx,"SELECT id_job FROM dispatch.ticket WHERE id_ticket=@t",("t",ticket));
-        var value=await command.ExecuteScalarAsync(ct);if(value is long job)await Invalidate(cn,tx,job,user,ip,ct);
+        var value=await command.ExecuteScalarAsync(ct);await Execute(cn,tx,"UPDATE dispatch.ticket SET revision=revision+1,review_data=review_data-'verifiedBy'-'verifiedAt' WHERE id_ticket=@t",ct,("t",ticket));if(value is long job)await Invalidate(cn,tx,job,user,ip,ct);
     }
 }

@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 namespace FleetManager.Models;
 
 public record WorkspaceCommand(long? Id, int Revision, JsonObject Data);
-public record WorkspaceReview(long OrderId, long? TicketId, string Status, bool All=false);
+public record WorkspaceReview(long OrderId, long? TicketId, string Status, bool All=false, bool Verified=false, int? Revision=null);
+public record WorkspaceTicketReview(long OrderId,int Revision,string TicketNumber,decimal NetTons,string Action,bool Verified=false,string? OcrText=null);
+public record WorkspaceJobTarget(long Id,int Revision);
+public record WorkspaceBulkJobs(WorkspaceJobTarget[] Jobs,string Action,JsonObject? Data=null);
 public record WorkspaceMessage(long OrderId,long? JobId,string Body,bool SendSms=false);
 public record WorkspaceLocation(double Latitude,double Longitude,double? Accuracy,DateTimeOffset? CapturedAt=null,Guid? SampleId=null,double? SpeedMps=null);
 public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime);
@@ -13,11 +16,11 @@ public record WorkspaceDigest(long OrderId,string[] To);
 public static class DispatchWorkspaceRules
 {
     public static readonly string[] ProjectStatuses=["Active","Completed","Inactive","Canceled"];
-    public static readonly string[] JobStatuses=["Assigned","Accepted","In progress","Completed","Cancelled"];
+    public static readonly string[] JobStatuses=["Assigned","Accepted","In progress","Completed","Cancelled","Unassigned"];
     public static string Text(JsonObject d,string k)=>d[k]?.ToString()??"";
     public static decimal? Number(JsonObject d,string k)=>d[k] is JsonValue v&&v.GetValueKind()==System.Text.Json.JsonValueKind.Number&&decimal.TryParse(v.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n)?n:null;
     public static bool Flag(JsonObject d,string k)=>d[k] is JsonValue v&&v.TryGetValue<bool>(out var n)&&n;
-    public static readonly string[] ProjectFields=["customer","name","department","reference","requestor","startDate","endDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials"];
+    public static readonly string[] ProjectFields=["company","customer","name","department","reference","requestor","startDate","endDate","scheduledStart","endTime","phaseName","phaseCode","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials"];
     public static readonly string[] OrderFields=["projectId","customer","name","requestor","serviceDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence"];
     public static readonly string[] JobFields=["driverId","truck","trailer","vendor","status","scheduledStart","startAt","endAt","breakMinutes","phaseCode","phaseHours","rateType","customerRate","vendorRate","driverRate","workApproved","payableApproved","receivableApproved"];
     public static JsonObject Merge(string kind,JsonObject? before,JsonObject patch)
@@ -43,7 +46,7 @@ public static class DispatchWorkspaceRules
                 return "Invalid "+pair.Key+".";
         }
         foreach(var (key,max) in new[]{("pickup",160),("delivery",160),("material",120),("truck",40),("trailer",40),("scheduledStart",40)})if(Text(d,key).Length>max)return key+" is too long.";
-        if(!(kind=="project"?ProjectStatuses:JobStatuses).Contains(Text(d,"status")))return "Invalid status.";
+        if(!(kind=="project"?ProjectStatuses:JobStatuses).Contains(Text(d,"status"))||kind=="order"&&Text(d,"status")=="Unassigned")return "Invalid status.";
         if(!new[]{"ton","load","hour"}.Contains(Text(d,"rateType")))return "Select ton, load or hour billing.";
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","requestedTons"})
             if(d[k]!=null&&(Number(d,k)==null||Number(d,k)<0||Number(d,k)>(k=="requestedTons"?1000000000:99999999)))return "Invalid "+k+".";
@@ -53,6 +56,12 @@ public static class DispatchWorkspaceRules
         if(kind=="order"&&(Number(d,"projectId") is not >0||Text(d,"serviceDate")==""))return "Select a project and service date.";
         foreach(var key in new[]{"projectId","driverId"})if(d[key]!=null&&(Number(d,key)==null||Number(d,key)<=0||Number(d,key)>long.MaxValue||Number(d,key)!=decimal.Truncate(Number(d,key)!.Value)))return "Invalid "+key+".";
         if(Text(d,"startDate")!=""&&Text(d,"endDate")!=""&&string.CompareOrdinal(Text(d,"startDate"),Text(d,"endDate"))>0)return "End date cannot precede start date.";
+        if(kind=="project"){
+            foreach(var (key,max) in new[]{("company",160),("phaseName",160),("phaseCode",80)})if(Text(d,key).Length>max)return key+" is too long.";
+            foreach(var key in new[]{"scheduledStart","endTime"})if(Text(d,key)!=""&&!TimeOnly.TryParseExact(Text(d,key),"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))return "Enter "+key+" as a valid time.";
+            if(Text(d,"phaseCode")!=""&&!System.Text.RegularExpressions.Regex.IsMatch(Text(d,"phaseCode"),@"^[A-Za-z0-9][A-Za-z0-9 ./_-]*$"))return "Phase code must contain letters, digits, spaces, periods, slashes, underscores or hyphens.";
+            if(Text(d,"startDate")!=""&&Text(d,"startDate")==Text(d,"endDate")&&Text(d,"scheduledStart")!=""&&Text(d,"endTime")!=""&&string.CompareOrdinal(Text(d,"scheduledStart"),Text(d,"endTime"))>0)return "End time cannot precede start time on the same date.";
+        }
         foreach(var k in new[]{"startAt","endAt"})if(d[k]!=null&&Text(d,k)!=""&&(!System.Text.RegularExpressions.Regex.IsMatch(Text(d,k),@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")||!DateTimeOffset.TryParse(Text(d,k),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out _)))return "Invalid "+k+".";
         foreach(var k in new[]{"workApproved","payableApproved","receivableApproved"})if(d[k]!=null&&(d[k] is not JsonValue v||!v.TryGetValue<bool>(out _)))return "Invalid approval value.";
         if(kind=="job"&&Number(d,"driverId") is not >0)return "Select an active driver.";

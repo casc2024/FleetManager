@@ -1,0 +1,39 @@
+:is(#project-editor,#editor,#content) .schedule-control{position:relative;display:flex;width:100%;gap:0;align-items:center}
+:is(#project-editor,#editor,#content) .schedule-control>input:not([hidden]){width:100%;padding-right:36px}
+:is(#project-editor,#editor,#content) .schedule-control>[hidden]{display:none!important}
+:is(#project-editor,#editor,#content) .schedule-trigger{position:absolute;right:3px;top:3px;bottom:3px;width:32px;border:0;background:transparent;color:#2865ff;padding:7px;border-radius:6px;display:grid;place-items:center}
+.schedule-trigger svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5}
+:is(#project-editor,#editor,#content) .schedule-trigger:hover{background:#eef4ff}
+:is(#project-editor,#editor,#content) .schedule-control:focus-within>input{border-color:#3979ff;outline:1px solid #3979ff}
+:is(#project-editor,#editor,#content) .schedule-popup{position:fixed;z-index:20;width:290px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;background:#fff;border:1px solid #dce4f0;border-radius:16px;box-shadow:0 12px 30px #192d4a30,0 2px 5px #192d4a12;padding:14px;color:#203552;text-transform:none;letter-spacing:0;font:12px 'Segoe UI',Arial,sans-serif}
+:is(#project-editor,#editor,#content) .schedule-popup button{border:0;border-radius:6px;background:#f1f5fa;color:#345478;padding:6px 8px;font:inherit;cursor:pointer;min-height:28px}
+:is(#project-editor,#editor,#content) .schedule-popup button:hover{background:#e5eeff;color:#1958e6}
+:is(#project-editor,#editor,#content) .schedule-popup button:focus-visible{outline:2px solid #3375ff;outline-offset:1px}
+:is(#project-editor,#editor,#content) .schedule-popup button.selected,:is(#project-editor,#editor,#content) .schedule-popup button[aria-pressed=true],:is(#project-editor,#editor,#content) .schedule-popup .schedule-primary{background:#2863f5;color:white}
+.schedule-shortcuts{display:flex;gap:4px;padding-bottom:13px;border-bottom:1px solid #eef2f7}
+:is(#project-editor,#editor,#content) .schedule-shortcuts button{font-size:10px;padding:5px 7px}
+.schedule-month{display:flex;align-items:center;gap:4px;padding:13px 0}
+:is(#project-editor,#editor,#content) .schedule-month select,:is(#project-editor,#editor,#content) .schedule-month input{font:600 12px 'Segoe UI',Arial,sans-serif;color:#234164;border:0;background:white;padding:3px;min-width:0;min-height:28px}
+.schedule-month select{flex:1;width:100px}.schedule-month input{width:59px}
+.schedule-weekdays,.schedule-days{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:3px}
+.schedule-weekdays{color:#8a9cb8;font-size:10px;padding-bottom:7px}
+:is(#project-editor,#editor,#content) .schedule-days button{padding:0;background:white;font-size:11px;aspect-ratio:1;min-height:28px}
+:is(#project-editor,#editor,#content) .schedule-days button.outside{color:#b7c2d2}
+:is(#project-editor,#editor,#content) .schedule-days button.today{box-shadow:inset 0 0 0 1px #b4cafa}
+:is(#project-editor,#editor,#content) .schedule-days button.selected{background:#2863f5;color:white;box-shadow:0 0 0 2px #dce7ff}
+.schedule-bottom{display:flex;align-items:center;justify-content:space-between;gap:7px;border-top:1px solid #eef2f7;margin-top:12px;padding-top:11px}
+:is(#project-editor,#editor,#content) .schedule-bottom button:not(.schedule-primary){background:white;color:#5b7193}
+.schedule-time-heading{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #edf2f8;padding:1px 0 13px}
+.schedule-time-heading>span{color:#7e92b0;font-size:11px}.schedule-time-heading strong{font:600 17px Consolas,monospace;color:#2664fe;background:#f0f5ff;border:1px solid #e0eaff;padding:5px;border-radius:5px;margin-left:5px}
+:is(#project-editor,#editor,#content) .schedule-time-heading button{font-size:10px;padding:4px 6px;min-height:25px}
+.schedule-clock{display:grid;grid-template-columns:1fr 1fr;border:1px solid #eef2f9;border-radius:12px;margin-top:13px;background:#f8fafe;padding:9px 0}
+.schedule-clock>div{min-width:0;text-align:center}.schedule-clock>div+div{border-left:1px solid #eaf0f8}
+.schedule-clock small,.schedule-shifts>small{font-size:9px;text-transform:uppercase;color:#8396b5;display:block;margin-bottom:6px}
+.schedule-time-list{height:136px;overflow-y:auto;position:relative;scrollbar-width:thin;scrollbar-color:#d5e1f4 transparent;overscroll-behavior:contain}
+:is(#project-editor,#editor,#content) .schedule-time-list button{display:block;width:100%;height:30px;background:transparent;border-radius:4px;color:#33567c;font:12px Consolas,monospace}
+:is(#project-editor,#editor,#content) .schedule-time-list button.selected{background:#2863f5;color:white}
+.schedule-period{display:flex;justify-content:center;gap:7px;margin-top:8px}.schedule-zone{display:block;color:#8b9ab2;font-size:9px;margin:9px 0}
+.schedule-shifts{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}.schedule-shifts>small{width:100%;margin:0}
+:is(#project-editor,#editor,#content) .schedule-shifts button{font-size:9px;padding:4px 5px;min-height:23px;color:#2863dc;background:#edf3ff}
+
+#content .dispatch-board-dates .schedule-control{width:163px}#content .dispatch-board-dates .schedule-control>input:not([hidden]){width:100%;padding-right:36px;min-height:32px}#content .dispatch-board-dates .schedule-trigger{font-size:12px}

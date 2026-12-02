@@ -90,7 +90,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
     {
         var lista = new List<DispatchDriver>();
         await using var cn = await AbrirAsync(ct);
-        var sql = "SELECT id_driver, name, phone, is_active FROM dispatch.driver"
+        var sql = "SELECT id_driver, name, phone, is_active, profile FROM dispatch.driver"
                 + (soloActivos ? " WHERE is_active" : "") + " ORDER BY lower(name)";
         await using var cmd = new NpgsqlCommand(sql, cn);
         await using var rd = await cmd.ExecuteReaderAsync(ct);
@@ -98,14 +98,24 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
             lista.Add(new DispatchDriver
             {
                 IdDriver = rd.GetInt64(0), Name = rd.GetString(1),
-                Phone = rd.GetString(2), IsActive = rd.GetBoolean(3)
+                Phone = rd.GetString(2), IsActive = rd.GetBoolean(3),
+                FirstName = System.Text.Json.Nodes.JsonNode.Parse(rd.GetString(4))?["firstName"]?.ToString(),
+                LastName = System.Text.Json.Nodes.JsonNode.Parse(rd.GetString(4))?["lastName"]?.ToString(),
+                Email = System.Text.Json.Nodes.JsonNode.Parse(rd.GetString(4))?["email"]?.ToString(),
+                TimeZone = System.Text.Json.Nodes.JsonNode.Parse(rd.GetString(4))?["timeZone"]?.ToString()??"America/Chicago"
             });
         return lista;
     }
 
     public async Task<Resultado> GuardarConductorAsync(DispatchDriverReq req, string usuario, string? ip, CancellationToken ct = default)
     {
-        var name = (req.Name ?? "").Trim();
+        var first=req.FirstName?.Trim();var last=req.LastName?.Trim();
+        if(first!=null||last!=null){
+            if(string.IsNullOrWhiteSpace(first)||string.IsNullOrWhiteSpace(last)||first.Length>60||last.Length>60||!System.Text.RegularExpressions.Regex.IsMatch(first,@"^[\p{L}\p{M}][\p{L}\p{M} .'-]*$")||!System.Text.RegularExpressions.Regex.IsMatch(last,@"^[\p{L}\p{M}][\p{L}\p{M} .'-]*$"))return Resultado.Mal("Enter valid first and last names (maximum 60 characters each).");
+        }
+        var email=req.Email?.Trim();if(!string.IsNullOrEmpty(email)&&(email.Length>254||!System.Net.Mail.MailAddress.TryCreate(email,out var parsed)||!string.Equals(parsed.Address,email,StringComparison.OrdinalIgnoreCase)))return Resultado.Mal("Enter a valid email address.");
+        var zone=req.TimeZone?.Trim();if(zone!=null&&!new[]{"America/Chicago","America/New_York","America/Denver","America/Los_Angeles"}.Contains(zone))return Resultado.Mal("Select a supported US time zone.");
+        var name = first!=null&&last!=null?first+" "+last:(req.Name ?? "").Trim();
         var phoneRaw = (req.Phone ?? "").Trim();
         if (name.Length is < 2 or > 120) return Resultado.Mal("Enter the driver's name (2 to 120 characters).");
         if (!RePhone.IsMatch(phoneRaw)) return Resultado.Mal("Enter a valid phone number.");
@@ -118,6 +128,15 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
 
+        await using(var gate=new NpgsqlCommand("SELECT pg_advisory_xact_lock(450027)",cn,tx))await gate.ExecuteNonQueryAsync(ct);
+        System.Text.Json.Nodes.JsonObject? before=null;
+        if(req.IdDriver is >0){await using var lookup=new NpgsqlCommand("SELECT jsonb_build_object('name',name,'phone',phone,'isActive',is_active,'profile',profile)::text FROM dispatch.driver WHERE id_driver=@id FOR UPDATE",cn,tx);lookup.Parameters.AddWithValue("id",req.IdDriver.Value);var stored=await lookup.ExecuteScalarAsync(ct);if(stored is not string json)return Resultado.Mal("Driver not found.");before=System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();}
+        var profile=before?["profile"]?.DeepClone()?.AsObject()??new System.Text.Json.Nodes.JsonObject();
+        if(first!=null){profile["firstName"]=first;profile["lastName"]=last;}else if(req.Name!=null&&before?["name"]?.ToString()!=name){profile.Remove("firstName");profile.Remove("lastName");}
+        if(req.Email!=null)profile["email"]=email??"";
+        if(zone!=null)profile["timeZone"]=zone;
+        if(profile["timeZone"]==null)profile["timeZone"]="America/Chicago";
+        profile["role"]="Payroll Driver";
         // unique phone
         await using (var chk = new NpgsqlCommand(
             "SELECT 1 FROM dispatch.driver WHERE phone = @p AND (@id::bigint IS NULL OR id_driver <> @id)", cn, tx))
@@ -131,10 +150,11 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         if (req.IdDriver is > 0)
         {
             await using var cmd = new NpgsqlCommand(
-                "UPDATE dispatch.driver SET name=@n, phone=@p, is_active=@a WHERE id_driver=@id", cn, tx);
+                "UPDATE dispatch.driver SET name=@n, phone=@p, is_active=@a, profile=@profile::jsonb WHERE id_driver=@id", cn, tx);
             cmd.Parameters.AddWithValue("n", name);
             cmd.Parameters.AddWithValue("p", phone);
             cmd.Parameters.AddWithValue("a", req.IsActive);
+            cmd.Parameters.AddWithValue("profile",profile.ToJsonString());
             cmd.Parameters.AddWithValue("id", req.IdDriver.Value);
             if (await cmd.ExecuteNonQueryAsync(ct) == 0) return Resultado.Mal("Driver not found.");
             id = req.IdDriver.Value;
@@ -143,13 +163,17 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         else
         {
             await using var cmd = new NpgsqlCommand(
-                "INSERT INTO dispatch.driver (name, phone, created_by) VALUES (@n, @p, @u) RETURNING id_driver", cn, tx);
+                "INSERT INTO dispatch.driver (name, phone, created_by,is_active,profile) VALUES (@n, @p, @u,@a,@profile::jsonb) RETURNING id_driver", cn, tx);
             cmd.Parameters.AddWithValue("n", name);
             cmd.Parameters.AddWithValue("p", phone);
             cmd.Parameters.AddWithValue("u", usuario);
+            cmd.Parameters.AddWithValue("a",req.IsActive);
+            cmd.Parameters.AddWithValue("profile",profile.ToJsonString());
             id = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
             await LogAsync(cn, tx, "driver", id, "create", name, usuario, ip, ct);
         }
+        var after=new System.Text.Json.Nodes.JsonObject{["name"]=name,["phone"]=phone,["isActive"]=req.IsActive,["profile"]=profile.DeepClone()};
+        await LogAsync(cn,tx,"driver_profile",id,before==null?"create":"update",new System.Text.Json.Nodes.JsonObject{["before"]=before,["after"]=after}.ToJsonString(),usuario,ip,ct);
         await tx.CommitAsync(ct);
         return Resultado.Bien("Driver saved.", new { idDriver = id });
     }
@@ -467,6 +491,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
     public async Task<Resultado> RevisarTicketAsync(long idTicket, string status, string usuario, string? ip, CancellationToken ct = default)
     {
         if (status is not ("Approved" or "Rejected" or "Captured")) return Resultado.Mal("Invalid status.");
+        if(status=="Approved")return Resultado.Mal("Open Dispatch ticket review and verify the original image before approval.");
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
         await using(var gate=new NpgsqlCommand("SELECT pg_advisory_xact_lock(450027)",cn,tx))await gate.ExecuteNonQueryAsync(ct);

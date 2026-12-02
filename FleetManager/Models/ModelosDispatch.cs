@@ -7,6 +7,10 @@ public class DispatchDriver
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
+    public string? Email { get; set; }
+    public string TimeZone { get; set; } = "America/Chicago";
 }
 
 public class DispatchDriverReq
@@ -15,6 +19,10 @@ public class DispatchDriverReq
     public string? Name { get; set; }
     public string? Phone { get; set; }
     public bool IsActive { get; set; } = true;
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
+    public string? Email { get; set; }
+    public string? TimeZone { get; set; }
 }
 
 /// <summary>A dispatch order. Includes computed totals and (on detail) its tickets.</summary>
