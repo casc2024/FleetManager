@@ -18,7 +18,7 @@ function enhanceUsCurrency(root) {
   root.querySelectorAll('input[type="number"]').forEach(raw=>{
     if(raw.dataset.usCurrency || !isUsCurrencyInput(raw))return;
     raw.dataset.usCurrency='true';
-    const precision=raw.dataset.setting==='diesel'?3:2;
+    const precision=raw.dataset.currencyPrecision==='4'?4:raw.dataset.setting==='diesel'?3:2;
     const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
     const visible=document.createElement('input');
     visible.type='text';visible.inputMode='decimal';visible.lang='en-US';

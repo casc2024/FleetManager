@@ -8,3 +8,46 @@
 @media(max-width:760px){#project-editor{max-height:96dvh;width:96vw;border-radius:13px}.project-editor-header{padding:16px;gap:10px;align-items:flex-start}.project-editor-icon{width:35px;height:35px;flex-basis:35px;border-radius:10px}.project-editor-icon svg{width:19px;height:19px}.project-editor-heading h2{font-size:21px}.project-editor-heading>div{gap:7px}.project-contract-status{font-size:9px;padding:4px 7px}.project-editor-heading p{font-size:10px}.project-editor-header-actions{gap:4px}.project-editor-header-actions button{font-size:9px;padding:7px}.project-editor-header-actions button:last-child{font-size:24px;padding:0 3px}#project-editor-content{padding:18px 14px}.project-editor-columns{grid-template-columns:1fr;gap:18px}.project-editor-card{padding:19px 16px}.project-card-heading{flex-wrap:nowrap}.project-card-heading h3{font-size:15px}.project-fields{gap:18px 12px}.project-fields label{font-size:10px}.project-fields input,.project-fields select,#project-editor .project-site-input input{font-size:13px;min-height:42px}.project-rate-banner{margin-top:17px;padding:15px}.project-rate-banner strong{font-size:12px}.project-rate-banner small{font-size:10px}.project-rate-banner button{font-size:10px}.project-editor-footer{padding:14px;gap:10px}.project-editor-footer-meta{flex-basis:100%;justify-content:space-between;gap:15px}.project-editor-footer-meta>span{font-size:9px;max-width:60%;text-align:right}.project-editor-footer-actions{margin-left:auto}.project-editor-footer-actions button{padding:10px 17px}.project-editor-footer-actions button.primary{padding:10px 20px}.project-site-summary strong{font-size:11px}.project-site-stats small{font-size:8px}.project-site-stats strong{font-size:11px}.project-fields.three{grid-template-columns:1fr 1fr}.project-fields.three>label:last-child{grid-column:1/-1}}
 @media(max-width:400px){.project-editor-header-actions button:first-child{max-width:64px;padding:6px;font-size:9px}.project-editor-icon{display:none}.project-editor-heading p{font-size:9px}.project-card-heading{flex-wrap:wrap}.project-fields{gap:17px 10px}.project-fields label{font-size:9px}.project-fields input,.project-fields select{font-size:12px;padding:9px}.project-fields .date-input input[type=date]{width:30px;min-width:30px}.project-coordinate{font-size:8px}.project-rate-banner{gap:8px;padding:13px}.project-rate-symbol{width:28px;height:28px;font-size:23px}.project-rate-banner strong{font-size:10px}.project-rate-banner button{font-size:9px}.project-site-stats{gap:5px}.project-site-stats>div{padding:9px 4px}.project-site-stats strong{font-size:10px}}
 .project-editor-footer-meta>button{display:inline-flex;align-items:center;gap:7px}.project-editor-footer-meta>button svg{width:13px;height:13px;flex-basis:13px}
+
+/* Each tier owns its billing unit and amount. */
+.dispatch-rate-details{grid-column:1/-1;min-width:0;width:100%;background:#fff}
+.dispatch-rate-details h3{margin:0 0 20px;color:#17324d;font:700 18px Segoe UI,Arial,sans-serif}
+.rate-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 12px}
+.rate-detail-grid>label{display:flex;flex-direction:column;gap:6px;min-width:0;color:#24476d;font:400 12px Segoe UI,Arial,sans-serif;text-transform:none;letter-spacing:0}
+.rate-detail-grid input,.rate-detail-grid select{width:100%;min-width:0;border:1px solid #d3dfef;border-radius:8px;background:#fff;min-height:38px;padding:8px 11px;font:400 13px Segoe UI,Arial,sans-serif;color:#203c5c}
+.rate-detail-grid input:focus,.rate-detail-grid select:focus{outline:2px solid #e0eaff;border-color:#658aee}
+.rate-default-vendor{grid-column:1/-1;width:100%;min-width:0}
+.contract-actions{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+@media(max-width:800px){.contract-actions{grid-template-columns:1fr 1fr}}
+#project-editor .initial-project-rates{margin-top:20px;padding:22px 20px}
+#project-editor .initial-project-rates .dispatch-rate-details h3{font-size:18px;margin:0 0 20px}
+#project-editor .initial-project-rates .rate-detail-grid label{font-size:12px;text-transform:none;letter-spacing:0;font-weight:400;gap:6px}
+#project-editor .initial-project-rates .rate-detail-grid input,#project-editor .initial-project-rates .rate-detail-grid select{background:white;font-size:13px;min-height:38px;border-radius:8px}
+@media(max-width:420px){.rate-detail-grid{gap:14px 9px}.rate-detail-grid>label,#project-editor .initial-project-rates .rate-detail-grid label{font-size:11px}.rate-detail-grid input,.rate-detail-grid select{padding:8px}.dispatch-rate-details h3{font-size:17px}}
+
+.project-location-map{border:1px solid #dce4ef;border-radius:8px;background:#f8fafc;min-height:175px;margin:12px 0;overflow:hidden}
+.project-location-map iframe{display:block;border:0;width:100%;height:190px;background:#f8fafc}
+.project-map-placeholder{display:flex;align-items:center;justify-content:center;text-align:center;min-height:173px;padding:22px;margin:0;color:#8a9cb7;font-size:12px;line-height:1.7}
+.project-contact-fields{margin:20px 0 12px;align-items:end}
+.project-contact-fields>button{min-height:40px;border:1px solid #d7e2f1;border-radius:8px;background:#f1f5fa;font-size:12px;color:#375675}
+.project-detail-section{margin-top:20px}
+.project-detail-section>h3,.project-rate-schedules>h3{font:700 18px Segoe UI,Arial,sans-serif;color:#17324d;margin:0 0 20px}
+.project-detail-section .project-fields label{font-size:11px;letter-spacing:0;text-transform:none;font-weight:400}
+.project-detail-section textarea{min-height:70px}
+.project-rate-schedules{margin-top:26px}
+.project-rate-schedules>details>summary{font-size:13px;color:#305476;margin-bottom:14px;cursor:pointer}
+.project-rate-schedules>h3:not(:first-child){margin-top:25px}
+.project-rate-schedules>button,.project-rate-schedules>details>button{border:1px solid #dae4f0;border-radius:7px;background:#f0f4f8;color:#284c76;padding:8px 12px;font-size:12px;font-weight:600;margin-top:8px}
+.project-schedule-row{padding:16px;border:1px solid #e0e7f1;border-radius:9px;margin-bottom:13px;background:#fcfdff}
+.project-schedule-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+.project-schedule-heading h4{font-size:13px;color:#4b6484;margin:0}
+.project-schedule-heading button{border:1px solid #f1d9df;color:#cb4961;background:#fff8fa;border-radius:6px;padding:5px 9px;font-size:11px}
+.project-schedule-row .rate-detail-grid{margin-top:15px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.project-schedule-row .project-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.project-schedule-row .project-fields label{font-size:11px;letter-spacing:0;text-transform:none;font-weight:400}
+.project-schedule-row .rate-detail-grid label{font-size:11px}
+.project-schedule-row .rate-detail-grid select,.project-schedule-row .rate-detail-grid input{font-size:12px;padding:8px}
+#order-project-rate-match{margin-bottom:0;font-size:12px;line-height:1.6}
+#editor [data-action=apply-project-rates]{grid-column:1/-1;justify-self:start;background:#edf4ff;border:1px solid #c8dafa;color:#2e5e9d;padding:9px 13px;border-radius:7px;font-size:12px}
+@media(max-width:1050px){.project-schedule-row .rate-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.project-schedule-row .project-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.project-detail-section{margin-top:16px}.project-rate-schedules{padding:18px 14px;margin-top:20px}.project-schedule-row{padding:13px}.project-map-placeholder{font-size:11px}.project-location-map iframe{height:180px}.project-contact-fields{align-items:stretch}.project-contact-fields>button{align-self:end;font-size:11px}.project-detail-section>h3,.project-rate-schedules>h3{font-size:17px}.project-schedule-row .rate-detail-grid label{font-size:10px}}

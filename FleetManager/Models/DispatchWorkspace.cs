@@ -20,9 +20,9 @@ public static class DispatchWorkspaceRules
     public static string Text(JsonObject d,string k)=>d[k]?.ToString()??"";
     public static decimal? Number(JsonObject d,string k)=>d[k] is JsonValue v&&v.GetValueKind()==System.Text.Json.JsonValueKind.Number&&decimal.TryParse(v.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n)?n:null;
     public static bool Flag(JsonObject d,string k)=>d[k] is JsonValue v&&v.TryGetValue<bool>(out var n)&&n;
-    public static readonly string[] ProjectFields=["company","customer","name","department","reference","requestor","startDate","endDate","scheduledStart","endTime","phaseName","phaseCode","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials"];
-    public static readonly string[] OrderFields=["projectId","customer","name","requestor","serviceDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence"];
-    public static readonly string[] JobFields=["driverId","truck","trailer","vendor","status","scheduledStart","startAt","endAt","breakMinutes","phaseCode","phaseHours","rateType","customerRate","vendorRate","driverRate","workApproved","payableApproved","receivableApproved"];
+    public static readonly string[] ProjectFields=["company","customer","name","department","reference","requestor","startDate","endDate","scheduledStart","endTime","phaseName","phaseCode","pickup","delivery","material","equipmentType","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials",..DispatchProjectDetails.ProjectFields];
+    public static readonly string[] OrderFields=["projectId","customer","name","requestor","serviceDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence",..DispatchProjectDetails.SharedFields,..DispatchOrderForm.Fields];
+    public static readonly string[] JobFields=["driverId","truck","trailer","vendor","status","scheduledStart","startAt","endAt","breakMinutes","phaseCode","phaseHours","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","workApproved","payableApproved","receivableApproved",..DispatchOrderForm.JobFields];
     public static JsonObject Merge(string kind,JsonObject? before,JsonObject patch)
     {
         var fields=kind=="project"?ProjectFields:kind=="order"?OrderFields:JobFields;
@@ -30,9 +30,15 @@ public static class DispatchWorkspaceRules
         foreach(var k in fields) if(patch.ContainsKey(k))after[k]=patch[k]?.DeepClone();else if(before?.ContainsKey(k)==true)after[k]=before[k]?.DeepClone();
         foreach(var pair in after.ToArray())if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s))after[pair.Key]=s.Trim();
         after["status"]??=kind=="project"?"Active":"Assigned";after["rateType"]??="ton";
-        foreach(var key in new[]{"customerRate","vendorRate","driverRate"})after[key]??=0;
+        foreach(var key in new[]{"customerRate","vendorRate","driverRate"}){
+            var typeKey=key+"Type";
+            after[typeKey]=patch.ContainsKey(typeKey)?patch[typeKey]?.DeepClone():patch.ContainsKey("rateType")?patch["rateType"]?.DeepClone():before?[typeKey]?.DeepClone()??before?["rateType"]?.DeepClone()??JsonValue.Create("ton");
+            after[key]??=0;
+        }
+        after["rateType"]=after["vendorRateType"]?.DeepClone(); // Legacy freight columns use the vendor basis.
         if(kind=="job"){after["breakMinutes"]??=0;foreach(var k in new[]{"workApproved","payableApproved","receivableApproved"})after[k]??=false;}
         else{after["requestedLoads"]??=1;after["requestedTons"]??=0;}
+        if(kind!="project")DispatchOrderForm.NormalizeSnapshots(after,patch);
         return after;
     }
     public static string? Validate(string kind,JsonObject d)
@@ -41,13 +47,17 @@ public static class DispatchWorkspaceRules
             if(string.IsNullOrWhiteSpace(Text(d,key)))return key+" is required.";
         foreach(var pair in d)
         {
-            if(pair.Value!=null&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","materials","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
-            if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="instructions"?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
+            if(pair.Value!=null&&!DispatchProjectDetails.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.BooleanFields.Contains(pair.Key)&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","customerRateCard","vendorRateCard","materials","siteRates","materialRates","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
+            if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="documentUrl"?2048:new[]{"instructions","driverNotes","orderNotes","internalNotes"}.Contains(pair.Key)?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
                 return "Invalid "+pair.Key+".";
         }
         foreach(var (key,max) in new[]{("pickup",160),("delivery",160),("material",120),("truck",40),("trailer",40),("scheduledStart",40)})if(Text(d,key).Length>max)return key+" is too long.";
+        if(DispatchOrderForm.Validate(d) is {} orderFormError)return orderFormError;
+        if(DispatchProjectDetails.Validate(d) is {} detailsError)return detailsError;
         if(!(kind=="project"?ProjectStatuses:JobStatuses).Contains(Text(d,"status"))||kind=="order"&&Text(d,"status")=="Unassigned")return "Invalid status.";
         if(!new[]{"ton","load","hour"}.Contains(Text(d,"rateType")))return "Select ton, load or hour billing.";
+        foreach(var key in new[]{"customerRateType","vendorRateType","driverRateType"})
+            if(d.ContainsKey(key)&&!new[]{"ton","load","hour"}.Contains(Text(d,key)))return "Select Ton, Load or Hour for "+key+".";
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","requestedTons"})
             if(d[k]!=null&&(Number(d,k)==null||Number(d,k)<0||Number(d,k)>(k=="requestedTons"?1000000000:99999999)))return "Invalid "+k+".";
         foreach(var k in new[]{"requestedLoads","breakMinutes"})
@@ -82,6 +92,8 @@ public static class DispatchWorkspaceRules
     }
     static DateTimeOffset? ParseTime(JsonObject d,string key)=>DateTimeOffset.TryParse(Text(d,key),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var t)?t:null;
     public static decimal? Hours(JsonObject job){var start=ParseTime(job,"startAt");var end=ParseTime(job,"endAt");return start==null||end==null?null:Math.Max(0,(decimal)(end-start).Value.TotalMinutes-(Number(job,"breakMinutes")??0))/60m;}
+    public static string RateBasis(JsonObject row,string rateKey)=>string.IsNullOrEmpty(Text(row,rateKey+"Type"))?string.IsNullOrEmpty(Text(row,"rateType"))?"ton":Text(row,"rateType"):Text(row,rateKey+"Type");
+    public static bool HasHourlyRate(JsonObject row)=>new[]{"customerRate","vendorRate","driverRate"}.Any(key=>RateBasis(row,key)=="hour");
     public static decimal? Charge(string basis,decimal rate,decimal approvedTons,int approvedLoads,decimal? hours)=>basis=="hour"?hours==null?null:Math.Round(rate*hours.Value,2,MidpointRounding.AwayFromZero):Math.Round(rate*(basis=="load"?approvedLoads:approvedTons),2,MidpointRounding.AwayFromZero);
     public static bool CanBulkApprove(string status)=>status=="Captured";
 }

@@ -11,7 +11,8 @@ namespace FleetManager.Services;
 public partial class DispatchWorkspaceRepository
 {
     readonly string connection;
-    public DispatchWorkspaceRepository(IConfiguration cfg)=>connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);
+    readonly int defaultGeofenceDelay;
+    public DispatchWorkspaceRepository(IConfiguration cfg){connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);defaultGeofenceDelay=DispatchOrderForm.DefaultDelay(cfg["Dispatch:GeofenceExitDelaySeconds"]);}
     async Task<NpgsqlConnection> Open(CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);return cn;}
     static NpgsqlCommand Command(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,params (string Key,object? Value)[] args){var cmd=new NpgsqlCommand(sql,cn,tx);foreach(var a in args)cmd.Parameters.AddWithValue(a.Key,a.Value??DBNull.Value);return cmd;}
     static async Task<JsonArray> Rows(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);await using var rd=await cmd.ExecuteReaderAsync(ct);var rows=new JsonArray();while(await rd.ReadAsync(ct))rows.Add(JsonNode.Parse(rd.GetString(0)));return rows;}
@@ -48,16 +49,18 @@ public partial class DispatchWorkspaceRepository
         var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active,'firstName',profile->>'firstName','lastName',profile->>'lastName','email',profile->>'email','timeZone',COALESCE(profile->>'timeZone','America/Chicago'))::text FROM dispatch.driver ORDER BY name",ct);
         var locations=await Rows(cn,tx,"SELECT DISTINCT ON(id_job) jsonb_build_object('jobId',id_job,'latitude',latitude,'longitude',longitude,'accuracy',accuracy,'recordedAt',coalesce(captured_at,recorded_at))::text FROM dispatch.location ORDER BY id_job,coalesce(captured_at,recorded_at) DESC,id_location DESC",ct);
         Decorate(projects,orders,jobs,tickets);
+        var materials=await ReadMaterials(cn,tx,ct);
         await tx.CommitAsync(ct);
-        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations};
+        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations,["materials"]=materials};
     }
     public static void Decorate(JsonArray projects,JsonArray orders,JsonArray jobs,JsonArray tickets)
     {
         foreach(var t in tickets.OfType<JsonObject>())t["duplicate"]=Text(t,"ticketNumber")!=""&&tickets.OfType<JsonObject>().Count(x=>Text(x,"ticketNumber").Equals(Text(t,"ticketNumber"),StringComparison.OrdinalIgnoreCase))>1;
+        foreach(var row in projects.Concat(orders).Concat(jobs).OfType<JsonObject>())foreach(var key in new[]{"customerRate","vendorRate","driverRate"})row[key+"Type"]=RateBasis(row,key);
         foreach(var job in jobs.OfType<JsonObject>()) {
             var approved=tickets.OfType<JsonObject>().Where(t=>Number(t,"jobId")==Id(job)&&Text(t,"status")=="Approved").ToArray();
-            var tons=approved.Sum(t=>Number(t,"netTons")??0);var hours=Hours(job);var unit=Text(job,"rateType");
-            decimal? Bill(string key)=>unit=="ton"&&approved.Any(t=>Number(t,"netTons")==null)?null:Charge(unit,Number(job,key)??0,tons,approved.Length,hours);
+            var tons=approved.Sum(t=>Number(t,"netTons")??0);var hours=Hours(job);
+            decimal? Bill(string key)=>Flag(job,key+"Pending")?null:RateBasis(job,key)=="ton"&&approved.Any(t=>Number(t,"netTons")==null)?null:Charge(RateBasis(job,key),Number(job,key)??0,tons,approved.Length,hours);
             job["approvedLoads"]=approved.Length;job["approvedTons"]=tons;job["hours"]=hours;
             job["receivable"]=Bill("customerRate");job["payable"]=Bill("vendorRate");job["driverPay"]=Bill("driverRate");
             job["margin"]=Bill("customerRate")-Bill("vendorRate");
@@ -103,7 +106,20 @@ public partial class DispatchWorkspaceRepository
         var project=(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@p",ct,("p",(long)projectId))).OfType<JsonObject>().FirstOrDefault();
         if(project==null)return Resultado.Mal("Select an existing project.");
         if(before==null&&Text(project,"status")!="Active")return Resultado.Mal("New orders require an active project.");
-        var after=Merge("order",before??project,req.Data);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        var selectionInput=before==null?req.Data:(JsonObject)before.DeepClone();
+        if(before!=null)foreach(var pair in req.Data)selectionInput[pair.Key]=pair.Value?.DeepClone();
+        var selected=DispatchProjectDetails.ForOrder(project,selectionInput);
+        var patch=(JsonObject)req.Data.DeepClone();
+        if(req.Data["applyProjectRates"]!=null){
+            if(req.Data["applyProjectRates"] is not JsonValue flag||!flag.TryGetValue<bool>(out var apply))return Resultado.Mal("Invalid project rate selection.");
+            if(apply){
+                if(Number(req.Data,"rateProjectRevision")!=Number(project,"revision"))return Resultado.Mal("Project rates changed. Refresh the project selection before applying rates.");
+                if(!selected.SiteMatch&&!selected.MaterialMatch)return Resultado.Mal("No project rates match this pickup site and material.");
+                foreach(var key in (selected.SiteMatch?DispatchProjectDetails.RateKeys:[]).Concat(selected.MaterialMatch?DispatchProjectDetails.MaterialKeys:[]))patch[key]=selected.Defaults[key]?.DeepClone();
+            }
+        }
+        if(DispatchOrderForm.Prepare(project,before,req.Data,patch,defaultGeofenceDelay) is {} formError)return Resultado.Mal(formError);
+        var after=Merge("order",before??selected.Defaults,patch);if(Validate("order",after) is {} error)return Resultado.Mal(error);
         var sql=before==null?"""
           INSERT INTO dispatch.dispatch_order(project_id,pickup,delivery,material,pickup_time,scheduled_loads,rate_type,freight_rate,status,instructions,created_by,workspace_data)
           VALUES(@p,@pickup,@delivery,@material,@start,@loads,@unit,@rate,@status,@ins,@u,@data::jsonb) RETURNING id_order
@@ -119,6 +135,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        if(req.Data["customerRateCard"]!=null||req.Data["vendorRateCard"]!=null)return Resultado.Mal("Rate cards are inherited from the saved order; edit job rates to override them.");
         var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id",ct,("id",orderId))).OfType<JsonObject>().FirstOrDefault();if(order==null)return Resultado.Mal("Order not found.");
         var before=req.Id is >0?(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@id AND j.id_order=@o FOR UPDATE OF j",ct,("id",req.Id),("o",orderId))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Job changed. Refresh before saving.");
@@ -127,11 +144,12 @@ public partial class DispatchWorkspaceRepository
         var defaults=(JsonObject)order.DeepClone();defaults["status"]="Assigned";
         var after=Merge("job",before??defaults,req.Data);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");
-        if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","status"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
+        if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendorRatePending","driverRatePending","status"}.Any(k=>k.EndsWith("RateType",StringComparison.Ordinal)?RateBasis(before,k[..^4])!=RateBasis(after,k[..^4]):k.EndsWith("RatePending",StringComparison.Ordinal)?Flag(before,k)!=Flag(after,k):!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
         var driver=Id(after,"driverId");if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@d AND is_active",ct,("d",driver))==0)return Resultado.Mal("Select an active driver.");
         if(before==null&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d",ct,("o",orderId),("d",driver))>0)return Resultado.Mal("This driver already has a job on this order.");
         if(!Flag(after,"workApproved")&&(Flag(after,"payableApproved")||Flag(after,"receivableApproved")))return Resultado.Mal("Approve the job before approving payables or receivables.");
-        if(Flag(after,"workApproved")&&Text(after,"rateType")=="hour"&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
+        if(Flag(after,"payableApproved")&&(Flag(after,"vendorRatePending")||Flag(after,"driverRatePending")))return Resultado.Mal("Confirm vendor and driver rates before approving payables.");
+        if(Flag(after,"workApproved")&&HasHourlyRate(after)&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
         if((Flag(after,"payableApproved")||Flag(after,"receivableApproved"))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j AND status IN('Captured','Flagged')",ct,("j",req.Id??0))>0)return Resultado.Mal("Review all pending or flagged loads before approving billing.");
         var sql=before==null?"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,@d,@token,@data::jsonb,@u,@u) RETURNING id_job":
             "UPDATE dispatch.job SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";

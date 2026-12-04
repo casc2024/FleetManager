@@ -26,7 +26,7 @@ public partial class DispatchWorkspaceRepository
                 after["ticketNumber"]=number;after["netTons"]=req.NetTons;after["netLb"]=req.NetTons*2000;after["grossLb"]=null;after["tareLb"]=null;review["verifiedBy"]=null;review["verifiedAt"]=null;
                 after["status"]=Text(before,"status")=="Flagged"?"Flagged":"Captured";
                 var job=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j",ct,("j",Number(before,"jobId")))).OfType<JsonObject>().FirstOrDefault();
-                if(job!=null){after["rate"]=Number(job,"vendorRate");after["freight"]=Charge(Text(job,"rateType"),Number(job,"vendorRate")??0,req.NetTons,1,Hours(job));}
+                if(job!=null){after["rate"]=Number(job,"vendorRate");after["freight"]=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),Number(job,"vendorRate")??0,req.NetTons,1,Hours(job));}
             }
             if(req.Action=="save"&&req.Verified&&Flag(before,"hasPhoto")){review["verifiedBy"]=user;review["verifiedAt"]=DateTimeOffset.UtcNow.ToString("O");}
             if(req.Action=="approve"){

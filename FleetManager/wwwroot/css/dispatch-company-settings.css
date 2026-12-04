@@ -1,0 +1,26 @@
+#editor.company-settings-dialog{width:min(1000px,96vw);max-width:96vw;max-height:94vh;padding:0;border:1px solid #cfdbea;border-radius:10px;overflow:auto}
+#editor.company-settings-dialog header{position:sticky;top:0;z-index:5;padding:18px 20px;background:white;border-bottom:1px solid #e1e8f0;margin:0}
+#editor.company-settings-dialog #editor-title{font-size:24px;color:#173750;margin:0}
+#editor.company-settings-dialog #editor-title small{display:block;font:400 12px Segoe UI,Arial,sans-serif;margin-bottom:10px}
+#editor.company-settings-dialog header button{background:#e8eff6;border:0;border-radius:8px;padding:9px 14px;font-size:13px;color:#173750}
+#editor.company-settings-dialog #editor-content{padding:16px 12px;background:#f3f6fa}
+.company-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+.company-settings-card{min-width:0;padding:20px 16px;background:white;border:1px solid #d6e1ee;border-radius:10px}
+.company-settings-card h3{font-size:18px;color:#173750;margin:0 0 18px}
+.company-settings-card h3:not(:first-child){margin-top:18px}
+.company-settings-card label{display:block;font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;margin:0 0 13px}
+.company-settings-card input,.company-settings-card select{display:block;box-sizing:border-box;width:100%;min-width:0;margin-top:5px;border:1px solid #d4dfed;border-radius:8px;background:white;font-size:13px;padding:8px 10px;color:#173750}
+.company-settings-card p{font-size:13px;line-height:1.55;margin:0 0 16px}
+.company-settings-card button{padding:9px 13px;border-radius:8px;background:#e8eff6;border:0;font-size:12px;font-weight:600;color:#173750;margin-bottom:12px}
+.company-map-actions{display:flex;gap:8px;flex-wrap:wrap}
+#company-map-preview iframe{width:100%;height:270px;border:1px solid #d5e0ec;border-radius:6px;margin-top:8px}
+#company-map-preview{font-size:12px;line-height:1.5;color:#60768d;min-height:150px}
+.company-settings-card .company-settings-note,.company-settings-meta{font-size:11px;line-height:1.55;color:#6b7e93}
+.company-settings-meta{margin:14px 5px 0}
+#editor.company-settings-dialog .dialog-actions{position:sticky;bottom:0;z-index:4;padding:16px;background:white;border-top:1px solid #e1e8f0;margin:0;justify-content:flex-end;gap:9px}
+#editor.company-settings-dialog .dialog-actions:not([hidden]){display:flex}
+#editor.company-settings-dialog .dialog-actions button{border-radius:8px;font-weight:600;padding:10px 13px}
+#editor.company-settings-dialog .dialog-actions button[type=submit]{background:#2e72bc;color:white;border:1px solid #2e72bc}
+#editor.company-settings-dialog .dialog-actions [hidden]{display:none!important}
+#editor.company-settings-dialog #editor-error:not(:empty){padding:12px 18px;background:#fff0f0;margin:0}
+@media(max-width:650px){.company-settings-grid{grid-template-columns:1fr}.company-settings-card{padding:18px 14px}#editor.company-settings-dialog{max-height:96vh;width:97vw;max-width:97vw}#editor.company-settings-dialog #editor-title{font-size:21px}}

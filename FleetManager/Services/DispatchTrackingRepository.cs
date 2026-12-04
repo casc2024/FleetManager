@@ -7,7 +7,7 @@ using static FleetManager.Models.DispatchWorkspaceRules;
 namespace FleetManager.Services;
 public partial class DispatchWorkspaceRepository
 {
-    static JsonObject Zones(JsonObject order)=>new(){["pickupFence"]=order["pickupFence"]?.DeepClone(),["deliveryFence"]=order["deliveryFence"]?.DeepClone()};
+    static JsonObject Zones(JsonObject order)=>new(){["pickupFence"]=order["pickupFence"]?.DeepClone(),["deliveryFence"]=order["deliveryFence"]?.DeepClone(),["geofenceDelaySeconds"]=order["geofenceDelaySeconds"]?.DeepClone()};
     static async Task SaveZones(NpgsqlConnection cn,NpgsqlTransaction tx,long order,JsonObject? before,JsonObject after,string user,CancellationToken ct){
         if(before!=null&&JsonNode.DeepEquals(Zones(before),Zones(after)))return;
         await Execute(cn,tx,"INSERT INTO dispatch.tracking_zone_version(id_order,zones,actor) VALUES(@o,@z::jsonb,@u)",ct,("o",order),("z",Zones(after).ToJsonString()),("u",user));
@@ -32,7 +32,7 @@ public partial class DispatchWorkspaceRepository
     }
     public async Task<DispatchTrackingReport> Tracking(long job,CancellationToken ct){
         await using var cn=await Open(ct);await using var cmd=Command(cn,null,"SELECT id_location,coalesce(captured_at,recorded_at),latitude,longitude,accuracy,speed_mps,zone_snapshot::text FROM dispatch.location WHERE id_job=@j ORDER BY coalesce(captured_at,recorded_at),id_location",("j",job));await using var reader=await cmd.ExecuteReaderAsync(ct);var samples=new List<DispatchFix>();
-        while(await reader.ReadAsync(ct)){var zones=reader.IsDBNull(6)?null:JsonNode.Parse(reader.GetString(6));samples.Add(new(reader.GetInt64(0),reader.GetFieldValue<DateTimeOffset>(1),reader.GetDouble(2),reader.GetDouble(3),reader.IsDBNull(4)?null:reader.GetDouble(4),reader.IsDBNull(5)?null:reader.GetDouble(5),DispatchTracking.Fence(zones?["pickupFence"]),DispatchTracking.Fence(zones?["deliveryFence"])));}
+        while(await reader.ReadAsync(ct)){var zones=reader.IsDBNull(6)?null:JsonNode.Parse(reader.GetString(6));samples.Add(new(reader.GetInt64(0),reader.GetFieldValue<DateTimeOffset>(1),reader.GetDouble(2),reader.GetDouble(3),reader.IsDBNull(4)?null:reader.GetDouble(4),reader.IsDBNull(5)?null:reader.GetDouble(5),DispatchTracking.Fence(zones?["pickupFence"]),DispatchTracking.Fence(zones?["deliveryFence"]),zones==null?null:(int?)Number(zones.AsObject(),"geofenceDelaySeconds")));}
         return DispatchTracking.Calculate(samples);
     }
 }

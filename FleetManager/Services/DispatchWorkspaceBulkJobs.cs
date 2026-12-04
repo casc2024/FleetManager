@@ -9,7 +9,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<Resultado> BulkJobs(WorkspaceBulkJobs req,string user,string? ip,CancellationToken ct)
     {
         if(req.Jobs==null||req.Jobs.Length is <1 or >100||req.Jobs.Any(j=>j==null||j.Id<=0)||req.Jobs.Select(j=>j.Id).Distinct().Count()!=req.Jobs.Length||req.Action is not ("cancel" or "unassign" or "edit"))return Resultado.Mal("Select 1–100 distinct jobs and a valid action.");
-        if(req.Action=="edit"&&(req.Data==null||req.Data.Count==0||req.Data.Any(p=>!new[]{"customerRate","vendorRate","driverRate","rateType","vendor","truck","trailer"}.Contains(p.Key))))return Resultado.Mal("Select the rates or equipment fields to change.");
+        if(req.Action=="edit"&&(req.Data==null||req.Data.Count==0||req.Data.Any(p=>!new[]{"customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendor","truck","trailer"}.Contains(p.Key))))return Resultado.Mal("Select the rates or equipment fields to change.");
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var changes=new List<(JsonObject Before,JsonObject After)>();
         foreach(var target in req.Jobs){

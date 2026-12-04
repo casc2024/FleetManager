@@ -23,7 +23,56 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
-    [HttpGet("config")]public IActionResult Config([FromServices]IConfiguration config)=>Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});
+    [HttpGet("company-settings")]public Task<IActionResult> CompanySettings(CancellationToken ct)=>Run(async()=>await repo.CompanySettings(ct));
+    [HttpGet("module-users")]public Task<IActionResult> ModuleUsers(CancellationToken ct)=>Run(async()=>await repo.ModuleUsers(ct));
+    [HttpGet("accounts")]public Task<IActionResult> Accounts(CancellationToken ct)=>Run(async()=>await repo.Accounts(ct));
+    [HttpGet("materials")]public Task<IActionResult> Materials(CancellationToken ct)=>Run(async()=>await repo.Materials(ct));
+    [HttpGet("equipment")]public Task<IActionResult> Equipment(CancellationToken ct)=>Run(async()=>await repo.Equipment(ct));
+    [HttpGet("rate-cards"),ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]public Task<IActionResult> RateCards(CancellationToken ct)=>Run(async()=>await repo.RateCards(ct));
+    [HttpPost("rate-cards")]public Task<IActionResult> SaveRateCard([FromBody]DispatchRateCardCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage rate cards."}));return Run(async()=>await repo.SaveRateCard(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("rate-fuel")]public Task<IActionResult> SaveRateFuel([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the fuel surcharge."}));return Run(async()=>await repo.SaveRateFuel(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("equipment")]public Task<IActionResult> SaveEquipment([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch equipment."}));
+        return Run(async()=>await repo.SaveEquipment(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("materials")]public Task<IActionResult> SaveMaterial([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch material catalog."}));
+        return Run(async()=>await repo.SaveMaterial(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("accounts")]public Task<IActionResult> SaveAccount([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
+        return Run(async()=>await repo.SaveAccount(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpDelete("accounts/{id:long}")]public Task<IActionResult> RemoveAccount(long id,[FromQuery]int revision,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
+        return Run(async()=>await repo.RemoveAccount(id,revision,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("module-users")]public Task<IActionResult> SaveModuleUser([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
+        return Run(async()=>await repo.SaveModuleUser(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpDelete("module-users/{id:long}")]public Task<IActionResult> RemoveModuleUser(long id,[FromQuery]int revision,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
+        return Run(async()=>await repo.RemoveModuleUser(id,revision,U(),HttpContext.Ip(),ct));
+    }
+    [HttpPost("company-settings")]public Task<IActionResult> SaveCompanySettings([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update company settings."}));
+        return Run(async()=>await repo.SaveCompanySettings(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpGet("config")]public IActionResult Config([FromServices]IConfiguration config)=>Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,geofenceDefaultDelaySeconds=DispatchOrderForm.DefaultDelay(config["Dispatch:GeofenceExitDelaySeconds"]),publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});
     [HttpPost("project")] public Task<IActionResult> Project([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveProject(req,U(),HttpContext.Ip(),ct));
     [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
     [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));
@@ -75,10 +124,10 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
     {
         var s=await repo.State(ct);if(board&&DispatchBoardSelection.Apply(s,from,to,activeOnly,jobStatus,search,vendor,assignedOnly) is {} error)return BadRequest(new{mensaje=error});var sheets=new List<MaterialIqExcel.Sheet>();
         void Add(string title,string key,string[] fields,string[] headers){var rows=s[key]!.AsArray().OfType<JsonObject>().Where(x=>order==null||key=="orders"&&(long?)x["id"]==order||key!="orders"&&(long?)x["orderId"]==order).Select(x=>fields.Select(k=>JsonSerializer.SerializeToElement(x[k])).ToArray()).ToArray();sheets.Add(new(title,headers,rows));}
-        if(scope is "projects" or "all")Add("Projects","projects",["id","customer","name","status","orderCount","completedJobs","ticketCount","deliveredTons","customerRate","vendorRate","driverRate"],["Project ID","Customer","Project","Status","Orders","Completed jobs","Tickets","Approved delivered tons","Customer rate USD","Vendor rate USD","Driver rate USD"]);
+        if(scope is "projects" or "all")Add("Projects","projects",["id","customer","name","status","orderCount","completedJobs","ticketCount","deliveredTons","customerRate","customerRateType","vendorRate","vendorRateType","driverRate","driverRateType"],["Project ID","Customer","Project","Status","Orders","Completed jobs","Tickets","Approved delivered tons","Customer rate USD","Customer rate type","Vendor rate USD","Vendor rate type","Driver rate USD","Internal driver rate type"]);
         if(scope!="projects"){
-            if(scope!="jobs")Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","vendorRate","driverRate","rateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Vendor rate USD","Driver rate USD","Rate unit"]);
-            Add("Jobs","jobs",["id","orderId","driverName","vendor","truck","trailer","status","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order ID","Driver","Vendor","Truck","Trailer","Status","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
+            if(scope!="jobs")Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","customerRateType","vendorRate","vendorRateType","driverRate","driverRateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Customer rate type","Vendor rate USD","Vendor rate type","Driver rate USD","Internal driver rate type"]);
+            Add("Jobs","jobs",["id","orderId","driverName","vendor","truck","trailer","status","customerRateType","vendorRateType","driverRateType","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order ID","Driver","Vendor","Truck","Trailer","Status","Customer rate type","Vendor rate type","Internal driver rate type","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
             if(scope!="jobs")Add("Tickets","tickets",["id","orderId","jobId","ticketNumber","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket ID","Order ID","Job ID","Ticket number","Load","Truck","Net tons","Status","Original photo","Captured at"]);
         }
         var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);

@@ -63,7 +63,7 @@ public partial class DispatchWorkspaceRepository
         if(job==null)return Resultado.Mal("Job not found.");if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
         var orderId=Id(job,"orderId");var jobId=Id(job);var rate=Number(job,"vendorRate")??0;
-        var freight=Charge(Text(job,"rateType"),rate,tons.Value,1,null);
+        var freight=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),rate,tons.Value,1,null);
         var id=await Scalar(cn,tx,"""
             INSERT INTO dispatch.ticket(id_order,id_job,load_no,ticket_number,truck,gross_lb,tare_lb,net_lb,net_tons,rate,freight,status,photo,photo_mime,created_by)
             VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,'Captured',@photo,@mime,@u) RETURNING id_ticket
@@ -96,7 +96,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);
         var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null)return null;
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
-        foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token"}){job.Remove(k);order.Remove(k);}
+        foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
         var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j ORDER BY t.load_no",ct,("j",Id(job)));
         foreach(var t in tickets.OfType<JsonObject>()){t.Remove("rate");t.Remove("freight");t.Remove("review");}
         return new(){["job"]=job.DeepClone(),["order"]=order.DeepClone(),["tickets"]=tickets,["messages"]=await Messages(Id(order),Id(job),ct)};

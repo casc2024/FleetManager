@@ -1,0 +1,71 @@
+#editor.module-users-dialog{width:min(1060px,96vw);max-width:96vw;max-height:94vh;padding:0;border:1px solid #d2deec;border-radius:11px;overflow:auto}
+#editor.module-users-dialog header{position:sticky;top:0;z-index:5;padding:18px 22px;background:white;border-bottom:1px solid #e2e9f1;margin:0}
+#editor.module-users-dialog #editor-title{font-size:24px;color:#193650;margin:0}
+#editor.module-users-dialog header button{background:#edf1f5;border:0;border-radius:8px;padding:9px 13px;font-size:13px;color:#173750}
+#editor.module-users-dialog #editor-content{padding:20px 22px;background:white}
+.module-users-description{font-size:14px;line-height:1.6;color:#405c79;margin:0 0 18px}
+.module-users-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.module-users-tools>input{width:270px;max-width:100%;padding:9px 11px;border:1px solid #d6e1ee;border-radius:8px;font-size:12px;min-width:0}
+.module-users-tools button,#module-user-directory button{border-radius:7px;padding:8px 11px;font-size:12px}
+#module-user-directory{overflow-x:auto}
+#module-user-directory table{min-width:700px;width:100%;font-size:12px}
+#module-user-directory th{background:#edf3f8;color:#193650}
+#module-user-directory td{vertical-align:middle}
+#module-user-directory td button{margin:2px;white-space:nowrap}
+.module-user-form-title{font-size:19px;margin:25px 0 20px;color:#193650}
+.module-user-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.module-user-panel{border:1px solid #d7e2ef;border-radius:9px;padding:20px 16px;min-width:0}
+.module-user-panel h3{font-size:18px;color:#193650;margin:0 0 15px}
+.module-user-panel h3:not(:first-child){margin-top:16px}
+.module-user-panel label{display:block;font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;margin-bottom:14px}
+.module-user-panel input:not([type=checkbox]),.module-user-panel select{box-sizing:border-box;display:block;width:100%;min-width:0;padding:9px 11px;border:1px solid #d5e1ef;border-radius:8px;background:white;color:#193650;font-size:13px;margin-top:5px}
+.module-user-panel .module-user-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px;margin-bottom:8px;padding:2px 3px}
+.module-user-panel .module-user-choice input{width:16px;height:16px;flex:none;margin:0 20% 0 0}
+.module-user-help{font-size:12px;line-height:1.6;color:#60778f;margin:14px 0 0}
+#editor.module-users-dialog .dialog-actions{position:sticky;bottom:0;z-index:4;background:white;border-top:1px solid #e1e8f1;margin:0;padding:15px 22px;gap:8px;justify-content:flex-start}
+#editor.module-users-dialog .dialog-actions:not([hidden]){display:flex}
+#editor.module-users-dialog .dialog-actions button{border-radius:8px;padding:9px 14px;font-weight:600}
+#editor.module-users-dialog .dialog-actions button[type=submit],.module-users-tools button.primary{background:#2e72bc;border:1px solid #2e72bc;color:white}
+#editor.module-users-dialog [hidden]{display:none!important}
+#editor.module-users-dialog #editor-error:not(:empty){background:#fff0f0;margin:0;padding:12px 22px}
+@media(max-width:650px){.module-user-grid{grid-template-columns:1fr}#editor.module-users-dialog{width:97vw;max-width:97vw;max-height:96vh}#editor.module-users-dialog #editor-content{padding:16px 13px}.module-user-panel{padding:18px 14px}#editor.module-users-dialog #editor-title{font-size:21px}}
+#dispatch-account-directory{overflow-x:auto}
+#dispatch-account-directory table{width:100%;min-width:850px;font-size:12px}
+#dispatch-account-directory th{background:#edf3f8;color:#193650}
+#dispatch-account-directory td{vertical-align:middle}
+#dispatch-account-directory td button{margin:2px;padding:8px 11px;font-size:12px;border-radius:7px;white-space:nowrap}
+#editor.dispatch-accounts-dialog .module-users-tools>select{border:1px solid #d6e1ee;border-radius:8px;padding:8px 12px;background:white;color:#193650;font-size:12px}
+#editor.dispatch-accounts-dialog .module-user-panel textarea{box-sizing:border-box;width:100%;min-height:75px;resize:vertical;border:1px solid #d5e1ef;border-radius:8px;padding:10px;font-size:13px;color:#193650;margin-top:5px}
+#editor.dispatch-accounts-dialog [data-action=account-copy-address]{background:#edf1f5;color:#193650;border:0;border-radius:7px;padding:9px 12px;font-size:12px;font-weight:600;margin-bottom:15px}
+#dispatch-material-directory{overflow-x:auto}
+#dispatch-material-directory table{width:100%;min-width:700px;font-size:12px}
+#dispatch-material-directory th{background:#edf3f8;color:#193650}
+#dispatch-material-directory td{vertical-align:middle}
+#dispatch-material-directory td button{margin:2px;padding:8px 11px;font-size:12px;border-radius:7px;white-space:nowrap}
+#editor.dispatch-materials-dialog{width:min(1000px,96vw)}
+#editor.dispatch-materials-dialog .module-users-tools>select{border:1px solid #d6e1ee;border-radius:8px;padding:8px 12px;background:white;color:#193650;font-size:12px}
+#editor.dispatch-materials-dialog .module-user-panel textarea{box-sizing:border-box;width:100%;min-height:90px;resize:vertical;border:1px solid #d5e1ef;border-radius:8px;padding:10px;font-size:13px;color:#193650;margin-top:5px}
+#editor.dispatch-equipment-dialog{width:min(1100px,96vw)}
+#editor.dispatch-equipment-dialog .dialog-actions{display:none!important}
+.dispatch-equipment-fields label{display:block;font-size:13px;font-weight:400;text-transform:none;letter-spacing:0;margin:0 0 12px}
+.dispatch-equipment-fields input,.dispatch-equipment-fields select,.dispatch-equipment-fields textarea{box-sizing:border-box;width:100%;min-width:0;margin-top:5px;padding:9px 11px;background:white;color:#193650;border:1px solid #d5e1ef;border-radius:7px;font-size:13px}
+.dispatch-equipment-fields textarea{min-height:70px;resize:vertical}
+.dispatch-equipment-fields input[readonly],.dispatch-equipment-fields select:disabled{background:#f4f7fa}
+.dispatch-equipment-save{display:flex;gap:8px;margin:15px 0}
+.dispatch-equipment-save button{border-radius:8px;padding:9px 13px;font-weight:600;font-size:12px}
+.dispatch-equipment-save .primary{background:#2e72bc;color:white;border:1px solid #2e72bc}
+#editor.dispatch-equipment-dialog .module-users-tools>select{border:1px solid #d6e1ee;border-radius:8px;padding:8px 12px;background:white;color:#193650;font-size:12px}
+#dispatch-equipment-directory{overflow-x:auto}
+#dispatch-equipment-directory table{width:100%;min-width:850px;font-size:12px}
+#dispatch-equipment-directory th{background:#edf3f8;color:#193650}
+#dispatch-equipment-directory td{vertical-align:middle}
+#dispatch-equipment-directory td button{margin:2px;padding:8px 11px;font-size:12px;border-radius:7px;white-space:nowrap}
+#dispatch-rate-directory{overflow-x:auto}
+#dispatch-rate-directory table{width:100%;min-width:950px;font-size:12px}
+#dispatch-rate-directory th{background:#edf3f8;color:#193650}
+#dispatch-rate-directory td{vertical-align:middle}
+#dispatch-rate-directory td button{margin:2px;padding:7px 10px;font-size:12px;border-radius:7px;white-space:nowrap}
+.dispatch-rate-tools{align-items:end}
+.dispatch-rate-tools label{font-size:12px;margin:0}
+.dispatch-rate-tools label input{display:block;box-sizing:border-box;width:180px;max-width:100%;padding:9px;border:1px solid #d6e1ee;border-radius:7px;margin-top:5px;font-size:13px}
+#editor.dispatch-rates-dialog .module-user-choice input{margin-right:30%}

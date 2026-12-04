@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace FleetManager.Models;
 
 public record DispatchFence(double Latitude,double Longitude,double RadiusMeters);
-public record DispatchFix(long Id,DateTimeOffset At,double Latitude,double Longitude,double? Accuracy,double? Speed,DispatchFence? Pickup,DispatchFence? Delivery);
+public record DispatchFix(long Id,DateTimeOffset At,double Latitude,double Longitude,double? Accuracy,double? Speed,DispatchFence? Pickup,DispatchFence? Delivery,int? ExitDelaySeconds=null);
 public record DispatchGeoEvent(string Id,string Zone,string Type,DateTimeOffset At,long LocationId,double? DwellSeconds);
 public record DispatchTrip(DateTimeOffset Start,DateTimeOffset End,double Seconds);
 public record DispatchTrackingReport(int Samples,int RejectedSamples,int Gaps,double CoveredSeconds,double StationarySeconds,double DistanceMeters,
@@ -24,7 +24,7 @@ public static class DispatchTracking
             if(fence==null||!Valid(fence)||p.Accuracy==null||p.Accuracy>Math.Min(50,fence.RadiusMeters/2))return null;
             var distance=Distance(fence.Latitude,fence.Longitude,p.Latitude,p.Longitude);bool? inside=distance+p.Accuracy<=fence.RadiusMeters?true:distance-p.Accuracy>=fence.RadiusMeters+30?false:null;
             if(inside==null){Candidate=null;return null;}if(inside==Inside){Candidate=null;return null;}
-            if(inside!=Candidate){Candidate=inside;CandidateAt=p.At;CandidateId=p.Id;return null;}if((p.At-CandidateAt).TotalSeconds<20)return null;
+            if(inside!=Candidate){Candidate=inside;CandidateAt=p.At;CandidateId=p.Id;return null;}if((p.At-CandidateAt).TotalSeconds<(inside==false&&Inside==true?(p.ExitDelaySeconds??20):20))return null;
             var initial=Inside==null;Inside=inside;Candidate=null;
             if(inside==true){Entered=initial?null:CandidateAt;return new($"{CandidateId}:{zone}:"+(initial?"observed_inside":"enter"),zone,initial?"observed_inside":"enter",CandidateAt,CandidateId,null);}
             var duration=Entered is {} entry?(CandidateAt-entry).TotalSeconds:(double?)null;Entered=null;
@@ -41,7 +41,7 @@ public static class DispatchTracking
             var seconds=last==null?0:(p.At-last.At).TotalSeconds;var meters=last==null?0:Distance(last.Latitude,last.Longitude,p.Latitude,p.Longitude);
             if(last!=null&&seconds<=0){rejected++;continue;}
             if(last!=null&&meters/seconds>60){rejected++;interrupted=true;continue;}
-            var changed=last!=null&&(p.Pickup!=last.Pickup||p.Delivery!=last.Delivery);
+            var changed=last!=null&&(p.Pickup!=last.Pickup||p.Delivery!=last.Delivery||p.ExitDelaySeconds!=last.ExitDelaySeconds);
             if(last!=null&&(interrupted||seconds>MaxGapSeconds||changed)){gaps++;Break();}else if(last!=null){
                 covered+=seconds;distance+=meters;
                 var stopped=(p.Speed is >=0 and <=0.5&&last.Speed is >=0 and <=0.5&&meters<=p.Accuracy.Value+last.Accuracy!.Value+seconds*0.5)||(meters+p.Accuracy.Value+last.Accuracy!.Value)/seconds<=0.5;
