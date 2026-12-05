@@ -1,4 +1,10 @@
 /* Dispatch workspace redesign: shared navigation, live records, compact manifest. */
+/* Original STRATA artwork: preserve its full aspect ratio and white background. */
+.enterprise-shell .enterprise-brand.strata-brand{display:block;padding:0;margin:15px 0 18px;background:#fff;border-radius:6px;overflow:hidden}
+.strata-brand-logo{display:block;width:100%;height:auto;object-fit:contain}
+.enterprise-topbar .enterprise-heading.strata-heading{min-width:145px}
+.strata-topbar-logo{display:block;width:150px;max-width:100%;height:auto;border-radius:4px}
+@media(max-width:800px){.enterprise-topbar .enterprise-heading.strata-heading{min-width:0}.strata-topbar-logo{width:115px}}
 .enterprise-shell{--apex-border:#dfe6f1;--apex-muted:#7d91b0;--apex-ink:#153151;--apex-blue:#2866f5}
 .enterprise-shell .enterprise-sidebar{background:#fff;width:224px;border-color:var(--apex-border);padding-left:16px;padding-right:16px}
 .enterprise-shell .workspace{margin-left:224px;background:#fff}

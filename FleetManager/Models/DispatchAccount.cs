@@ -13,7 +13,7 @@ public static class DispatchAccount
         var data=new JsonObject();if(input.Any(p=>!TextFields.Concat(Flags).Concat(["trucks","drivers"]).Contains(p.Key)))return(data,"Unknown Dispatch account field.");
         foreach(var key in TextFields){
             if(input[key]!=null&&(input[key] is not JsonValue v||!v.TryGetValue<string>(out _)))return(data,"Enter text for "+key+".");
-            var text=Text(input,key).Trim();var max=key=="notes"?1600:new[]{"address","contactAddress","authorized"}.Contains(key)?500:key=="email"?254:200;
+            var text=key=="email"?DispatchContactText.Email(Text(input,key)):Text(input,key).Trim();var max=key=="notes"?1600:new[]{"address","contactAddress","authorized"}.Contains(key)?500:key=="email"?254:200;
             if(text.Length>max||text.Any(c=>char.IsControl(c)&&!(key=="notes"&&c is '\n' or '\r' or '\t')||c is '<' or '>'))return(data,"Invalid characters or length in "+key+".");data[key]=text;
         }
         foreach(var key in new[]{"name","address","first","last","contactAddress"})if(Text(data,key)=="")return(data,"Complete account name, address and contact name/address.");

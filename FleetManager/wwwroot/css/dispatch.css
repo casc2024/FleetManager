@@ -81,6 +81,7 @@
 .drv-wrap{max-width:460px;margin:0 auto;min-height:100vh;background:#f7fafd;box-shadow:0 0 40px #0b1a2a1a}
 .drv-top{display:flex;align-items:center;gap:12px;background:var(--dsp);color:#fff;padding:14px 18px;padding-top:max(14px,env(safe-area-inset-top))}
 .drv-top img{height:40px;border-radius:8px;background:#fff;padding:3px 6px}
+.drv-top img.strata-logo{width:180px;max-width:58vw;height:auto;padding:0;background:#fff;border-radius:5px}
 .drv-top strong{display:block;font-size:16px}
 .drv-top span{font-size:12px;color:#aec6e3}
 .drv-main{padding:16px 16px 40px}

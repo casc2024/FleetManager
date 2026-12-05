@@ -15,7 +15,7 @@ public static class DispatchModuleUser
         if(input.Any(p=>!texts.Concat(flags).Append("roles").Contains(p.Key)))return(data,"Unknown Dispatch user field.");
         foreach(var key in texts){
             if(input[key]!=null&&(input[key] is not JsonValue value||!value.TryGetValue<string>(out _)))return(data,"Enter text for "+key+".");
-            var text=input[key]?.ToString().Trim()??"";
+            var text=key=="email"?DispatchContactText.Email(input[key]?.ToString()??""):input[key]?.ToString().Trim()??"";
             if(text.Length>(key=="email"?254:key=="phone"?30:60)||text.Any(c=>char.IsControl(c)||c is '<' or '>'))return(data,"Invalid "+key+".");
             data[key]=text;
         }

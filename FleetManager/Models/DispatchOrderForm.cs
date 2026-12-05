@@ -20,7 +20,7 @@ public static class DispatchOrderForm
         if(data["geofenceDelaySeconds"]!=null&&(Number(data,"geofenceDelaySeconds") is not {} seconds||seconds<0||seconds>86400||seconds!=decimal.Truncate(seconds)))return "Geofence delay must be a whole number from 0 to 86400 seconds.";
         foreach(var key in BooleanFields)if(data[key]!=null&&(data[key] is not JsonValue v||!v.TryGetValue<bool>(out _)))return "Invalid "+key+".";
         foreach(var key in new[]{"customerRateCard","vendorRateCard"})if(data[key]!=null){
-            if(data[key] is not JsonObject card||Text(card,"name").Length is <1 or >180||Text(card,"source") is not ("project" or "site")||Number(card,"projectId") is not >0||Number(card,"revision") is not >0||!new[]{"ton","load","hour"}.Contains(Text(card,"basis"))||Number(card,"rate") is not >=0 or >99_999_999)return "Invalid saved rate card.";
+            if(data[key] is not JsonObject card||Text(card,"name").Length is <1 or >180||Text(card,"source") is not ("project" or "site")||Number(card,"projectId") is not >0||Number(card,"revision") is not >0||!RateTypes.Contains(Text(card,"basis"))||Number(card,"rate") is not >=0 or >99_999_999)return "Invalid saved rate card.";
         }
         return null;
     }

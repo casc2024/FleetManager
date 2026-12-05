@@ -14,7 +14,7 @@ public static class DispatchCompanySettings
         foreach(var pair in input){
             if(!Fields.Contains(pair.Key))return(data,"Unknown company setting.");
             if(pair.Value is not JsonValue value||!value.TryGetValue<string>(out var text))return(data,"Enter text for "+pair.Key+".");
-            text=text.Trim();var max=pair.Key=="website"?2048:new[]{"address","billingAddress","mapCenter"}.Contains(pair.Key)?500:200;
+            text=pair.Key is "email" or "billingEmail"?DispatchContactText.Email(text):text.Trim();var max=pair.Key=="website"?2048:new[]{"address","billingAddress","mapCenter"}.Contains(pair.Key)?500:200;
             if(text.Length>max||text.Any(c=>char.IsControl(c)||c is '<' or '>'))return(data,"Invalid characters or length in "+pair.Key+".");
             data[pair.Key]=text;
         }

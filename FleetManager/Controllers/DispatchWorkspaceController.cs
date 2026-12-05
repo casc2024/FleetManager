@@ -11,6 +11,7 @@ namespace FleetManager.Controllers;
 
 [Authorize(Policy="Dispatch")]
 [ApiController]
+[ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 [Route("api/dispatch/workspace")]
 public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServicioSms sms,IServicioCorreo email,IWebHostEnvironment env,ILogger<DispatchWorkspaceController> logger):Controller
 {
@@ -28,6 +29,16 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
     [HttpGet("accounts")]public Task<IActionResult> Accounts(CancellationToken ct)=>Run(async()=>await repo.Accounts(ct));
     [HttpGet("materials")]public Task<IActionResult> Materials(CancellationToken ct)=>Run(async()=>await repo.Materials(ct));
     [HttpGet("equipment")]public Task<IActionResult> Equipment(CancellationToken ct)=>Run(async()=>await repo.Equipment(ct));
+    [HttpGet("configuration")]public Task<IActionResult> Configuration(CancellationToken ct)=>Run(async()=>await repo.Configuration(ct));
+    [HttpPost("configuration")]public Task<IActionResult> SaveConfiguration([FromBody]WorkspaceCommand request,CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update Dispatch configuration."}));return Run(async()=>await repo.SaveConfiguration(request,U(),HttpContext.Ip(),ct));
+    }
+    [HttpGet("sites")]public Task<IActionResult> Sites(CancellationToken ct)=>Run(async()=>await repo.Sites(ct));
+    [HttpPost("sites/refresh")]public Task<IActionResult> RefreshSites(CancellationToken ct)
+    {
+        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can refresh the site registry."}));return Run(async()=>await repo.RefreshSites(U(),HttpContext.Ip(),ct));
+    }
     [HttpGet("rate-cards"),ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]public Task<IActionResult> RateCards(CancellationToken ct)=>Run(async()=>await repo.RateCards(ct));
     [HttpPost("rate-cards")]public Task<IActionResult> SaveRateCard([FromBody]DispatchRateCardCommand request,CancellationToken ct)
     {
@@ -72,7 +83,7 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
         if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update company settings."}));
         return Run(async()=>await repo.SaveCompanySettings(request,U(),HttpContext.Ip(),ct));
     }
-    [HttpGet("config")]public IActionResult Config([FromServices]IConfiguration config)=>Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,geofenceDefaultDelaySeconds=DispatchOrderForm.DefaultDelay(config["Dispatch:GeofenceExitDelaySeconds"]),publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});
+    [HttpGet("config")]public async Task<IActionResult> Config([FromServices]IConfiguration config,CancellationToken ct){var defaults=await repo.Configuration(ct);return Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,geofenceDefaultDelaySeconds=(int?)DispatchWorkspaceRules.Number(defaults,"exitDelay")??300,defaultCircleRadius=(int?)DispatchWorkspaceRules.Number(defaults,"radius")??150,autoCreateGeofence=DispatchWorkspaceRules.Flag(defaults,"autoFence"),publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});}
     [HttpPost("project")] public Task<IActionResult> Project([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveProject(req,U(),HttpContext.Ip(),ct));
     [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
     [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));

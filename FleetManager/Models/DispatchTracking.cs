@@ -24,7 +24,7 @@ public static class DispatchTracking
             if(fence==null||!Valid(fence)||p.Accuracy==null||p.Accuracy>Math.Min(50,fence.RadiusMeters/2))return null;
             var distance=Distance(fence.Latitude,fence.Longitude,p.Latitude,p.Longitude);bool? inside=distance+p.Accuracy<=fence.RadiusMeters?true:distance-p.Accuracy>=fence.RadiusMeters+30?false:null;
             if(inside==null){Candidate=null;return null;}if(inside==Inside){Candidate=null;return null;}
-            if(inside!=Candidate){Candidate=inside;CandidateAt=p.At;CandidateId=p.Id;return null;}if((p.At-CandidateAt).TotalSeconds<(inside==false&&Inside==true?(p.ExitDelaySeconds??20):20))return null;
+            if(inside!=Candidate){Candidate=inside;CandidateAt=p.At;CandidateId=p.Id;if(!(inside==false&&Inside==true&&p.ExitDelaySeconds==0))return null;}if((p.At-CandidateAt).TotalSeconds<(inside==false&&Inside==true?(p.ExitDelaySeconds??20):20))return null;
             var initial=Inside==null;Inside=inside;Candidate=null;
             if(inside==true){Entered=initial?null:CandidateAt;return new($"{CandidateId}:{zone}:"+(initial?"observed_inside":"enter"),zone,initial?"observed_inside":"enter",CandidateAt,CandidateId,null);}
             var duration=Entered is {} entry?(CandidateAt-entry).TotalSeconds:(double?)null;Entered=null;

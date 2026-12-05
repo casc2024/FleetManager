@@ -35,7 +35,7 @@ public static class DispatchProjectDetails
                 if(material){
                     if(string.IsNullOrWhiteSpace(Text(row,"material"))||Text(row,"material").Length>120||!Units.Contains(Text(row,"materialUnit")))return "Enter a material and valid unit for every material rate.";
                     if(row["totalQuantity"]!=null&&(Number(row,"totalQuantity")==null||Number(row,"totalQuantity")<0||Number(row,"totalQuantity")>1_000_000_000))return "Invalid material quantity.";
-                }else if(RateKeys.Where(k=>k.EndsWith("Type")).Any(k=>!new[]{"ton","load","hour"}.Contains(Text(row,k))))return "Select Ton, Load or Hour for each site rate tier.";
+                }else if(RateKeys.Where(k=>k.EndsWith("Type")).Any(k=>!RateTypes.Contains(Text(row,k))))return "Select Ton, Load, Yard, Mile or Hour for each site rate tier.";
                 foreach(var key in material?new[]{"materialBuyPrice","materialSellPrice"}:new[]{"customerRate","vendorRate","driverRate"})if(Number(row,key)==null||Number(row,key)<0||Number(row,key)>99_999_999)return "Enter valid nonnegative rate amounts.";
                 if(!keys.Add(Normalize(Text(row,"site"))+(material?"\u001f"+Normalize(Text(row,"material")):"")))return "Duplicate pickup site or site/material rate.";
             }

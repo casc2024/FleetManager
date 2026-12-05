@@ -50,8 +50,9 @@ public partial class DispatchWorkspaceRepository
         var locations=await Rows(cn,tx,"SELECT DISTINCT ON(id_job) jsonb_build_object('jobId',id_job,'latitude',latitude,'longitude',longitude,'accuracy',accuracy,'recordedAt',coalesce(captured_at,recorded_at))::text FROM dispatch.location ORDER BY id_job,coalesce(captured_at,recorded_at) DESC,id_location DESC",ct);
         Decorate(projects,orders,jobs,tickets);
         var materials=await ReadMaterials(cn,tx,ct);
+        var configuration=await ReadConfiguration(cn,tx,ct);
         await tx.CommitAsync(ct);
-        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations,["materials"]=materials};
+        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations,["materials"]=materials,["configuration"]=configuration};
     }
     public static void Decorate(JsonArray projects,JsonArray orders,JsonArray jobs,JsonArray tickets)
     {
@@ -82,11 +83,12 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=req.Id is >0?(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Project changed. Refresh before saving.");
-        var after=Merge("project",before,req.Data);if(Validate("project",after) is {} error)return Resultado.Mal(error);
+        var patch=(JsonObject)req.Data.DeepClone();if(await ResolveProjectCustomer(cn,tx,before,req.Data,patch,ct) is {} customerError)return Resultado.Mal(customerError);
+        var after=Merge("project",before,patch);await ApplyConfiguredFences(cn,tx,before,after,await ReadConfiguration(cn,tx,ct),ct);if(Validate("project",after) is {} error)return Resultado.Mal(error);
         long id;
         if(before==null)id=await Scalar(cn,tx,"INSERT INTO dispatch.project(data,created_by,updated_by) VALUES(@data::jsonb,@u,@u) RETURNING id_project",ct,("data",after.ToJsonString()),("u",user));
         else {id=req.Id!.Value;await Execute(cn,tx,"UPDATE dispatch.project SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_project=@id",ct,("data",after.ToJsonString()),("u",user),("id",id));}
-        await Audit(cn,tx,"project",id,before,after,user,ip,ct,project:id);await tx.CommitAsync(ct);
+        await Audit(cn,tx,"project",id,before,after,user,ip,ct,project:id);await RegisterSites(cn,tx,after,"project",id,user,ip,ct);await tx.CommitAsync(ct);
         return Resultado.Bien("Project saved. Existing order rates were not changed.",new{id});
     }
     public async Task<Resultado> DeleteProject(long id,string user,string? ip,CancellationToken ct)
@@ -118,8 +120,9 @@ public partial class DispatchWorkspaceRepository
                 foreach(var key in (selected.SiteMatch?DispatchProjectDetails.RateKeys:[]).Concat(selected.MaterialMatch?DispatchProjectDetails.MaterialKeys:[]))patch[key]=selected.Defaults[key]?.DeepClone();
             }
         }
-        if(DispatchOrderForm.Prepare(project,before,req.Data,patch,defaultGeofenceDelay) is {} formError)return Resultado.Mal(formError);
-        var after=Merge("order",before??selected.Defaults,patch);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        var configuration=await ReadConfiguration(cn,tx,ct);if(before==null&&!req.Data.ContainsKey("geofenceDelaySeconds")&&Number(configuration,"revision")>0)patch["geofenceDelaySeconds"]=configuration["exitDelay"]?.DeepClone();
+        if(DispatchOrderForm.Prepare(project,before,req.Data,patch,(int)(Number(configuration,"exitDelay")??defaultGeofenceDelay)) is {} formError)return Resultado.Mal(formError);
+        var after=Merge("order",before??selected.Defaults,patch);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
         var sql=before==null?"""
           INSERT INTO dispatch.dispatch_order(project_id,pickup,delivery,material,pickup_time,scheduled_loads,rate_type,freight_rate,status,instructions,created_by,workspace_data)
           VALUES(@p,@pickup,@delivery,@material,@start,@loads,@unit,@rate,@status,@ins,@u,@data::jsonb) RETURNING id_order
@@ -130,7 +133,7 @@ public partial class DispatchWorkspaceRepository
         var id=await Scalar(cn,tx,sql,ct,("p",(long)projectId),("pickup",Text(after,"pickup")),("delivery",Text(after,"delivery")),("material",Text(after,"material")),("start",Text(after,"scheduledStart")),("loads",(int)(Number(after,"requestedLoads")??1)),("unit",Text(after,"rateType")),("rate",Number(after,"vendorRate")??0),("status",Text(after,"status")),("ins",Text(after,"instructions")),("u",user),("data",after.ToJsonString()),("id",req.Id??0));
         if(before==null)await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET order_no='ORD-'||lpad(id_order::text,6,'0') WHERE id_order=@id",ct,("id",id));
         await SaveZones(cn,tx,id,before,after,user,ct);
-        await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
+        await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
     }
     public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct)
     {
@@ -155,7 +158,7 @@ public partial class DispatchWorkspaceRepository
             "UPDATE dispatch.job SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
         var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",req.Id??0));
         if(before!=null&&Flag(before,"legacy"))await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status=@s WHERE id_order=@o",ct,("s",Text(after,"status")),("o",orderId));
-        await Audit(cn,tx,"job",id,before,after,user,ip,ct,project:(long?)Number(order,"projectId"),order:orderId,job:id);await tx.CommitAsync(ct);return Resultado.Bien("Job saved.",new{id});
+        await Audit(cn,tx,"job",id,before,after,user,ip,ct,project:(long?)Number(order,"projectId"),order:orderId,job:id);await AutoCompleteOrder(cn,tx,orderId,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Job saved.",new{id});
     }
     static async Task Audit(NpgsqlConnection cn,NpgsqlTransaction tx,string entity,long id,JsonObject? before,JsonObject? after,string user,string? ip,CancellationToken ct,long? project=null,long? order=null,long? job=null)
     {

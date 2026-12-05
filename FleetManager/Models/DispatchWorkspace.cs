@@ -16,11 +16,12 @@ public record WorkspaceDigest(long OrderId,string[] To);
 public static class DispatchWorkspaceRules
 {
     public static readonly string[] ProjectStatuses=["Active","Completed","Inactive","Canceled"];
+    public static readonly string[] RateTypes=["ton","load","yard","mile","hour"];
     public static readonly string[] JobStatuses=["Assigned","Accepted","In progress","Completed","Cancelled","Unassigned"];
     public static string Text(JsonObject d,string k)=>d[k]?.ToString()??"";
     public static decimal? Number(JsonObject d,string k)=>d[k] is JsonValue v&&v.GetValueKind()==System.Text.Json.JsonValueKind.Number&&decimal.TryParse(v.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var n)?n:null;
     public static bool Flag(JsonObject d,string k)=>d[k] is JsonValue v&&v.TryGetValue<bool>(out var n)&&n;
-    public static readonly string[] ProjectFields=["company","customer","name","department","reference","requestor","startDate","endDate","scheduledStart","endTime","phaseName","phaseCode","pickup","delivery","material","equipmentType","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials",..DispatchProjectDetails.ProjectFields];
+    public static readonly string[] ProjectFields=["company","customer","customerAccountId","name","department","reference","requestor","startDate","endDate","scheduledStart","endTime","phaseName","phaseCode","pickup","delivery","material","equipmentType","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence","materials",..DispatchProjectDetails.ProjectFields];
     public static readonly string[] OrderFields=["projectId","customer","name","requestor","serviceDate","scheduledStart","pickup","delivery","material","equipmentType","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","vendor","requestedLoads","requestedTons","instructions","status","pickupFence","deliveryFence",..DispatchProjectDetails.SharedFields,..DispatchOrderForm.Fields];
     public static readonly string[] JobFields=["driverId","truck","trailer","vendor","status","scheduledStart","startAt","endAt","breakMinutes","phaseCode","phaseHours","rateType","customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate","workApproved","payableApproved","receivableApproved",..DispatchOrderForm.JobFields];
     public static JsonObject Merge(string kind,JsonObject? before,JsonObject patch)
@@ -47,17 +48,18 @@ public static class DispatchWorkspaceRules
             if(string.IsNullOrWhiteSpace(Text(d,key)))return key+" is required.";
         foreach(var pair in d)
         {
-            if(pair.Value!=null&&!DispatchProjectDetails.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.BooleanFields.Contains(pair.Key)&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","customerRateCard","vendorRateCard","materials","siteRates","materialRates","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
+            if(pair.Value!=null&&!DispatchProjectDetails.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.BooleanFields.Contains(pair.Key)&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","customerAccountId","customerRateCard","vendorRateCard","materials","siteRates","materialRates","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
             if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="documentUrl"?2048:new[]{"instructions","driverNotes","orderNotes","internalNotes"}.Contains(pair.Key)?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
                 return "Invalid "+pair.Key+".";
         }
         foreach(var (key,max) in new[]{("pickup",160),("delivery",160),("material",120),("truck",40),("trailer",40),("scheduledStart",40)})if(Text(d,key).Length>max)return key+" is too long.";
+        if(d["customerAccountId"]!=null&&(Number(d,"customerAccountId") is not {} customerId||customerId<=0||customerId>long.MaxValue||customerId!=decimal.Truncate(customerId)))return "Invalid Customer Account.";
         if(DispatchOrderForm.Validate(d) is {} orderFormError)return orderFormError;
         if(DispatchProjectDetails.Validate(d) is {} detailsError)return detailsError;
         if(!(kind=="project"?ProjectStatuses:JobStatuses).Contains(Text(d,"status"))||kind=="order"&&Text(d,"status")=="Unassigned")return "Invalid status.";
-        if(!new[]{"ton","load","hour"}.Contains(Text(d,"rateType")))return "Select ton, load or hour billing.";
+        if(!RateTypes.Contains(Text(d,"rateType")))return "Select Ton, Load, Yard, Mile or Hour billing.";
         foreach(var key in new[]{"customerRateType","vendorRateType","driverRateType"})
-            if(d.ContainsKey(key)&&!new[]{"ton","load","hour"}.Contains(Text(d,key)))return "Select Ton, Load or Hour for "+key+".";
+            if(d.ContainsKey(key)&&!RateTypes.Contains(Text(d,key)))return "Select Ton, Load, Yard, Mile or Hour for "+key+".";
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","requestedTons"})
             if(d[k]!=null&&(Number(d,k)==null||Number(d,k)<0||Number(d,k)>(k=="requestedTons"?1000000000:99999999)))return "Invalid "+k+".";
         foreach(var k in new[]{"requestedLoads","breakMinutes"})
@@ -94,6 +96,11 @@ public static class DispatchWorkspaceRules
     public static decimal? Hours(JsonObject job){var start=ParseTime(job,"startAt");var end=ParseTime(job,"endAt");return start==null||end==null?null:Math.Max(0,(decimal)(end-start).Value.TotalMinutes-(Number(job,"breakMinutes")??0))/60m;}
     public static string RateBasis(JsonObject row,string rateKey)=>string.IsNullOrEmpty(Text(row,rateKey+"Type"))?string.IsNullOrEmpty(Text(row,"rateType"))?"ton":Text(row,"rateType"):Text(row,rateKey+"Type");
     public static bool HasHourlyRate(JsonObject row)=>new[]{"customerRate","vendorRate","driverRate"}.Any(key=>RateBasis(row,key)=="hour");
-    public static decimal? Charge(string basis,decimal rate,decimal approvedTons,int approvedLoads,decimal? hours)=>basis=="hour"?hours==null?null:Math.Round(rate*hours.Value,2,MidpointRounding.AwayFromZero):Math.Round(rate*(basis=="load"?approvedLoads:approvedTons),2,MidpointRounding.AwayFromZero);
+    // Yard and mile billing require verified quantities in those units; tons are not a substitute.
+    public static decimal? Charge(string basis,decimal rate,decimal approvedTons,int approvedLoads,decimal? hours)
+    {
+        decimal? quantity=basis switch {"ton"=>approvedTons,"load"=>approvedLoads,"hour"=>hours,_=>null};
+        return quantity is {} units?Math.Round(rate*units,2,MidpointRounding.AwayFromZero):null;
+    }
     public static bool CanBulkApprove(string status)=>status=="Captured";
 }

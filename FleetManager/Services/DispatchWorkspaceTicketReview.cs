@@ -43,6 +43,6 @@ public partial class DispatchWorkspaceRepository
         if(mutated)await Invalidate(cn,tx,(long?)Number(before,"jobId"),user,ip,ct);
         after["revision"]=req.Revision+1;
         await Audit(cn,tx,"ticket",id,before,after,user,ip,ct,order:req.OrderId,job:(long?)Number(before,"jobId"));
-        await tx.CommitAsync(ct);return Resultado.Bien(req.Action=="approve"?"Ticket verified and approved.":"Ticket review saved.");
+        await AutoCompleteOrder(cn,tx,req.OrderId,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien(req.Action=="approve"?"Ticket verified and approved.":"Ticket review saved.");
     }
 }

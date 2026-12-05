@@ -35,7 +35,7 @@ public partial class DispatchWorkspaceRepository
             await Audit(cn,tx,"ticket",Id(ticket),ticket,after,user,ip,ct,(long?)Number(order,"projectId"),req.OrderId,(long?)Number(ticket,"jobId"));
             await Invalidate(cn,tx,(long?)Number(ticket,"jobId"),user,ip,ct);count++;
         }
-        await tx.CommitAsync(ct);return Resultado.Bien($"{count} load(s) updated. Flagged loads are excluded from bulk approval.");
+        await AutoCompleteOrder(cn,tx,req.OrderId,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien($"{count} load(s) updated. Flagged loads are excluded from bulk approval.");
     }
     static async Task Invalidate(NpgsqlConnection cn,NpgsqlTransaction tx,long? job,string user,string? ip,CancellationToken ct)
     {
@@ -112,7 +112,7 @@ public partial class DispatchWorkspaceRepository
         var after=Merge("job",job,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         var user="driver:"+Text(job,"driverName");await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("u",user),("j",Id(job)));
         if(Flag(job,"legacy"))await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status=@s WHERE id_order=@o",ct,("s",status),("o",Id(job,"orderId")));
-        await Audit(cn,tx,"job",Id(job),job,after,user,ip,ct,order:Id(job,"orderId"),job:Id(job));await tx.CommitAsync(ct);return Resultado.Bien("Job updated.");
+        await Audit(cn,tx,"job",Id(job),job,after,user,ip,ct,order:Id(job,"orderId"),job:Id(job));await AutoCompleteOrder(cn,tx,Id(job,"orderId"),user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Job updated.");
     }
     public Task<Resultado> Location(string token,WorkspaceLocation req,CancellationToken ct)=>Locations(token,[req],ct);
     public async Task<JsonArray> Track(long job,CancellationToken ct)
