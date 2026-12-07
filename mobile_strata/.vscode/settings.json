@@ -1,0 +1,7 @@
+{
+  "dart.flutterSdkPath": "../work/flutter-toolchain/full/flutter",
+  "editor.formatOnSave": true,
+  "[dart]": {
+    "editor.defaultFormatter": "Dart-Code.dart-code"
+  }
+}
