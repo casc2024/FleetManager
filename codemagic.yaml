@@ -38,6 +38,38 @@ workflows:
   # "App Store Connect API key" configurada en Codemagic. Sin eso, iOS no
   # se puede firmar y no habrá .ipa instalable.
   # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # iOS SIN FIRMA — no requiere cuenta de Apple Developer. Genera un .ipa sin
+  # firmar que después se firma en Windows con Sideloadly y un Apple ID gratuito
+  # (la app caduca a los 7 días y solo sirve para pruebas personales).
+  # ---------------------------------------------------------------------------
+  ios-unsigned:
+    name: STRATA Driver · iOS (sin firma)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: mobile_strata
+    environment:
+      flutter: stable
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Build iOS sin firma
+        script: flutter build ios --release --no-codesign
+      - name: Empaquetar .ipa sin firma
+        script: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr STRATA-Driver-unsigned.ipa Payload
+    artifacts:
+      - "**/*.ipa"
+    publishing:
+      email:
+        recipients:
+          - casc2024@gmail.com
+        notify:
+          success: true
+          failure: true
+
   ios-release:
     name: STRATA Driver · iOS
     instance_type: mac_mini_m2
