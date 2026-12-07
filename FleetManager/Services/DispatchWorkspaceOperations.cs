@@ -58,16 +58,18 @@ public partial class DispatchWorkspaceRepository
             mime=photo.Length>=3&&photo[0]==255&&photo[1]==216&&photo[2]==255?"image/jpeg":photo.Length>=8&&photo.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})?"image/png":photo.Length>=12&&System.Text.Encoding.ASCII.GetString(photo,0,4)=="RIFF"&&System.Text.Encoding.ASCII.GetString(photo,8,4)=="WEBP"?"image/webp":null;
             if(photo.Length>8_388_608||mime==null)return Resultado.Mal("Upload an original JPEG, PNG or WebP photo, up to 8 MB.");
         }
+        if(DispatchTicketExtraction.Validate(req.Extraction,photo!=null) is {} extractionError)return Resultado.Mal(extractionError);
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var job=(await Rows(cn,tx,JobSelect+(token==null?" WHERE j.id_job=@j":" WHERE j.token=@token")+" FOR UPDATE OF j",ct,("j",req.JobId),("token",token??""))).OfType<JsonObject>().FirstOrDefault();
         if(job==null)return Resultado.Mal("Job not found.");if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
+        var captureReview=DispatchTicketExtraction.Review(req.Extraction,user);
         var orderId=Id(job,"orderId");var jobId=Id(job);var rate=Number(job,"vendorRate")??0;
         var freight=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),rate,tons.Value,1,null);
         var id=await Scalar(cn,tx,"""
-            INSERT INTO dispatch.ticket(id_order,id_job,load_no,ticket_number,truck,gross_lb,tare_lb,net_lb,net_tons,rate,freight,status,photo,photo_mime,created_by)
-            VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,'Captured',@photo,@mime,@u) RETURNING id_ticket
-            """,ct,("o",orderId),("j",jobId),("n",req.TicketNumber.Trim()),("truck",Text(job,"truck")),("g",req.GrossLb),("tare",req.TareLb),("lb",tons*2000),("tons",Math.Round(tons.Value,3)),("r",rate),("f",freight),("photo",photo),("mime",mime),("u",user));
+            INSERT INTO dispatch.ticket(id_order,id_job,load_no,ticket_number,truck,gross_lb,tare_lb,net_lb,net_tons,rate,freight,status,photo,photo_mime,created_by,review_data)
+            VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,'Captured',@photo,@mime,@u,@review::jsonb) RETURNING id_ticket
+            """,ct,("o",orderId),("j",jobId),("n",req.TicketNumber.Trim()),("truck",Text(job,"truck")),("g",req.GrossLb),("tare",req.TareLb),("lb",tons*2000),("tons",Math.Round(tons.Value,3)),("r",rate),("f",freight),("photo",photo),("mime",mime),("u",user),("review",captureReview.ToJsonString()));
         await Invalidate(cn,tx,jobId,user,ip,ct);
         await Audit(cn,tx,"ticket",id,null,new JsonObject{["ticketNumber"]=req.TicketNumber,["netTons"]=tons,["status"]="Captured",["hasPhoto"]=photo!=null},user,ip,ct,order:orderId,job:jobId);
         await tx.CommitAsync(ct);return Resultado.Bien("Load captured. Review is required before billing.",new{id});
@@ -97,6 +99,8 @@ public partial class DispatchWorkspaceRepository
         var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null)return null;
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
+        foreach(var key in new[]{"projectNotes","orderNotes","chargeToAccount"})order.Remove(key);
+        if(order["orderMaterials"] is JsonArray materials)foreach(var material in materials.OfType<JsonObject>()){material.Remove("buyPrice");material.Remove("sellPrice");}
         var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j ORDER BY t.load_no",ct,("j",Id(job)));
         foreach(var t in tickets.OfType<JsonObject>()){t.Remove("rate");t.Remove("freight");t.Remove("review");}
         return new(){["job"]=job.DeepClone(),["order"]=order.DeepClone(),["tickets"]=tickets,["messages"]=await Messages(Id(order),Id(job),ct)};

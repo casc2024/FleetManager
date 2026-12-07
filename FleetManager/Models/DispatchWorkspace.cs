@@ -10,7 +10,8 @@ public record WorkspaceJobTarget(long Id,int Revision);
 public record WorkspaceBulkJobs(WorkspaceJobTarget[] Jobs,string Action,JsonObject? Data=null);
 public record WorkspaceMessage(long OrderId,long? JobId,string Body,bool SendSms=false);
 public record WorkspaceLocation(double Latitude,double Longitude,double? Accuracy,DateTimeOffset? CapturedAt=null,Guid? SampleId=null,double? SpeedMps=null);
-public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime);
+public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime,WorkspaceTicketExtraction? Extraction=null);
+public record WorkspaceTicketExtraction(string? OcrText,string? TicketDate,string? TicketTime,string? Material,decimal? Confidence,bool Reviewed=false,decimal? Latitude=null,decimal? Longitude=null,string? LocationSource=null);
 public record WorkspaceDigest(long OrderId,string[] To);
 
 public static class DispatchWorkspaceRules
@@ -48,8 +49,8 @@ public static class DispatchWorkspaceRules
             if(string.IsNullOrWhiteSpace(Text(d,key)))return key+" is required.";
         foreach(var pair in d)
         {
-            if(pair.Value!=null&&!DispatchProjectDetails.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.BooleanFields.Contains(pair.Key)&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","customerAccountId","customerRateCard","vendorRateCard","materials","siteRates","materialRates","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
-            if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="documentUrl"?2048:new[]{"instructions","driverNotes","orderNotes","internalNotes"}.Contains(pair.Key)?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
+            if(pair.Value!=null&&!DispatchProjectDetails.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.NumericFields.Contains(pair.Key)&&!DispatchOrderForm.BooleanFields.Contains(pair.Key)&&!new[]{"customerRate","vendorRate","driverRate","requestedTons","requestedLoads","breakMinutes","driverId","projectId","customerAccountId","customerRateCard","vendorRateCard","materials","orderMaterials","siteRates","materialRates","phaseHours","pickupFence","deliveryFence","workApproved","payableApproved","receivableApproved"}.Contains(pair.Key)&&!(pair.Value is JsonValue text&&text.TryGetValue<string>(out _)))return "Invalid text for "+pair.Key+".";
+            if(pair.Value is JsonValue v&&v.TryGetValue<string>(out var s)&&(s.Length>(pair.Key=="documentUrl"?2048:new[]{"instructions","projectNotes","driverNotes","orderNotes","internalNotes"}.Contains(pair.Key)?1600:200)||s.Any(c=>char.IsControl(c)&&c!='\n'&&c!='\r'&&c!='\t')))
                 return "Invalid "+pair.Key+".";
         }
         foreach(var (key,max) in new[]{("pickup",160),("delivery",160),("material",120),("truck",40),("trailer",40),("scheduledStart",40)})if(Text(d,key).Length>max)return key+" is too long.";

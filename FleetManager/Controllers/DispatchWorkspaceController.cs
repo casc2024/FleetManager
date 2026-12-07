@@ -13,7 +13,7 @@ namespace FleetManager.Controllers;
 [ApiController]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 [Route("api/dispatch/workspace")]
-public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServicioSms sms,IServicioCorreo email,IWebHostEnvironment env,ILogger<DispatchWorkspaceController> logger):Controller
+public partial class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServicioSms sms,IServicioCorreo email,IWebHostEnvironment env,ILogger<DispatchWorkspaceController> logger):Controller
 {
     string U()=>User.Usuario()?.Username??"unknown";
     async Task<IActionResult> Run(Func<Task<object?>> action)
@@ -84,7 +84,14 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
         return Run(async()=>await repo.SaveCompanySettings(request,U(),HttpContext.Ip(),ct));
     }
     [HttpGet("config")]public async Task<IActionResult> Config([FromServices]IConfiguration config,CancellationToken ct){var defaults=await repo.Configuration(ct);return Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,geofenceDefaultDelaySeconds=(int?)DispatchWorkspaceRules.Number(defaults,"exitDelay")??300,defaultCircleRadius=(int?)DispatchWorkspaceRules.Number(defaults,"radius")??150,autoCreateGeofence=DispatchWorkspaceRules.Flag(defaults,"autoFence"),publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});}
-    [HttpPost("project")] public Task<IActionResult> Project([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveProject(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("project")][RequestSizeLimit(32*1024*1024)] public Task<IActionResult> Project([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveProject(req,U(),HttpContext.Ip(),ct));
+    [HttpGet("project/{project:long}/attachments")]public Task<IActionResult> ProjectAttachments(long project,CancellationToken ct)=>Run(async()=>await repo.ProjectAttachments(project,ct));
+    [HttpGet("project/{project:long}/attachments/{id:long}")]public async Task<IActionResult> ProjectAttachment(long project,long id,CancellationToken ct)
+    {
+        var file=await repo.ProjectAttachment(project,id,ct);if(file==null)return NotFound();
+        Response.Headers.CacheControl="no-store";Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(file.Value.Bytes,"application/octet-stream",file.Value.Name);
+    }
     [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
     [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{order:long}")]public Task<IActionResult> Job(long order,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(order,req,U(),HttpContext.Ip(),ct));
@@ -92,7 +99,7 @@ public class DispatchWorkspaceController(DispatchWorkspaceRepository repo,IServi
     [HttpPost("ticket/{id:long}/review")]public Task<IActionResult> CorrectTicket(long id,[FromBody]WorkspaceTicketReview req,CancellationToken ct)=>Run(async()=>await repo.CorrectTicket(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/bulk")]public Task<IActionResult> BulkJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.BulkJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> Ticket([FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,U(),HttpContext.Ip(),ct));
-    [HttpGet("timeline")]public Task<IActionResult> Timeline(long? project,long? order,long? job,CancellationToken ct)=>Run(async()=>await repo.Timeline(project,order,job,ct));
+    [HttpGet("timeline")]public Task<IActionResult> Timeline(long? project,long? order,long? job,bool projectOnly,CancellationToken ct)=>Run(async()=>await repo.Timeline(project,order,job,ct,projectOnly));
     [HttpGet("messages/{order:long}")]public Task<IActionResult> Messages(long order,long? job,CancellationToken ct)=>Run(async()=>await repo.Messages(order,job,ct));
     [HttpPost("message")]public Task<IActionResult> Message([FromBody]WorkspaceMessage req,CancellationToken ct)=>Run(async()=>{
         if(req.SendSms&&!sms.Configurado)return Resultado.Mal("SMS is not configured. Uncheck Send SMS to save an in-app message.");

@@ -20,7 +20,7 @@ public partial class DispatchWorkspaceRepository
     static async Task<long> Scalar(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));}
     static async Task Lock(NpgsqlConnection cn,NpgsqlTransaction tx,CancellationToken ct)=>await Execute(cn,tx,"SELECT pg_advisory_xact_lock(450027)",ct);
     static long Id(JsonObject d,string key="id")=>(long)(Number(d,key)??0);
-    const string ProjectSelect="SELECT (p.data||jsonb_build_object('id',p.id_project,'revision',p.revision,'createdAt',p.created_at,'createdBy',p.created_by,'updatedAt',p.updated_at,'updatedBy',p.updated_by))::text FROM dispatch.project p";
+    const string ProjectSelect="SELECT (p.data||jsonb_build_object('id',p.id_project,'code','PROJ-'||lpad(p.id_project::text,greatest(6,length(p.id_project::text)),'0'),'revision',p.revision,'createdAt',p.created_at,'createdBy',p.created_by,'updatedAt',p.updated_at,'updatedBy',p.updated_by))::text FROM dispatch.project p";
     const string OrderSelect="""
       SELECT (jsonb_build_object('customer','','name',o.order_no,'vendor','','customerRate',o.freight_rate,'vendorRate',o.freight_rate,'driverRate',0,'requestedTons',0,'equipmentType','')||o.workspace_data||
         jsonb_build_object('id',o.id_order,'orderNo',o.order_no,'projectId',o.project_id,'revision',o.revision,'status',o.status,'pickup',COALESCE(o.pickup,''),'delivery',COALESCE(o.delivery,''),
@@ -80,6 +80,7 @@ public partial class DispatchWorkspaceRepository
     }
     public async Task<Resultado> SaveProject(WorkspaceCommand req,string user,string? ip,CancellationToken ct)
     {
+        var uploads=ProjectUploads(req.Data);if(uploads.Error!=null)return Resultado.Mal(uploads.Error);
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=req.Id is >0?(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Project changed. Refresh before saving.");
@@ -88,8 +89,8 @@ public partial class DispatchWorkspaceRepository
         long id;
         if(before==null)id=await Scalar(cn,tx,"INSERT INTO dispatch.project(data,created_by,updated_by) VALUES(@data::jsonb,@u,@u) RETURNING id_project",ct,("data",after.ToJsonString()),("u",user));
         else {id=req.Id!.Value;await Execute(cn,tx,"UPDATE dispatch.project SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_project=@id",ct,("data",after.ToJsonString()),("u",user),("id",id));}
-        await Audit(cn,tx,"project",id,before,after,user,ip,ct,project:id);await RegisterSites(cn,tx,after,"project",id,user,ip,ct);await tx.CommitAsync(ct);
-        return Resultado.Bien("Project saved. Existing order rates were not changed.",new{id});
+        await Audit(cn,tx,"project",id,before,after,user,ip,ct,project:id);await SaveProjectFiles(cn,tx,id,uploads.Files,user,ip,ct);await RegisterSites(cn,tx,after,"project",id,user,ip,ct);await tx.CommitAsync(ct);
+        return Resultado.Bien("Project saved. Existing order rates were not changed.",new{id,code="PROJ-"+id.ToString("D6")});
     }
     public async Task<Resultado> DeleteProject(long id,string user,string? ip,CancellationToken ct)
     {
@@ -163,14 +164,15 @@ public partial class DispatchWorkspaceRepository
     static async Task Audit(NpgsqlConnection cn,NpgsqlTransaction tx,string entity,long id,JsonObject? before,JsonObject? after,string user,string? ip,CancellationToken ct,long? project=null,long? order=null,long? job=null)
     {
         if(entity is "project" or "order" or "job"){if(before!=null)before=Merge(entity,before,new JsonObject());if(after!=null)after=Merge(entity,after,new JsonObject());}
+        if(entity=="project"){var code="PROJ-"+id.ToString("D6");if(before!=null)before["code"]=code;if(after!=null)after["code"]=code;}
         var detail=new JsonObject{["before"]=before?.DeepClone(),["after"]=after?.DeepClone()};
         await Execute(cn,tx,"INSERT INTO dispatch.change_log(entity,entity_id,action,detail,username,ip,project_id,order_id,job_id,created_at) VALUES(@e,@id,@a,@detail,@u,@ip,@p,@o,@j,clock_timestamp())",ct,
             ("e","workspace_"+entity),("id",id),("a",after==null?"delete":before==null?"create":"update"),("detail",detail.ToJsonString()),("u",user),("ip",ip),("p",project),("o",order),("j",job));
     }
-    public async Task<JsonArray> Timeline(long? project,long? order,long? job,CancellationToken ct)
+    public async Task<JsonArray> Timeline(long? project,long? order,long? job,CancellationToken ct,bool projectOnly=false)
     {
         await using var cn=await Open(ct);
-        return await Rows(cn,null,"SELECT to_jsonb(l)::text FROM dispatch.change_log l WHERE (@p::bigint IS NULL OR project_id=@p) AND (@o::bigint IS NULL OR order_id=@o OR entity='order' AND entity_id=@o) AND (@j::bigint IS NULL OR job_id=@j) ORDER BY id DESC LIMIT 1000",ct,("p",project),("o",order),("j",job));
+        return await Rows(cn,null,"SELECT to_jsonb(l)::text FROM dispatch.change_log l WHERE (@p::bigint IS NULL OR project_id=@p) AND (@o::bigint IS NULL OR order_id=@o OR entity='order' AND entity_id=@o) AND (@j::bigint IS NULL OR job_id=@j) AND (NOT @only OR entity IN('workspace_project','workspace_project_attachment','workspace_project_email')) ORDER BY id DESC LIMIT 1000",ct,("p",project),("o",order),("j",job),("only",projectOnly));
     }
     public async Task<long> Revision(CancellationToken ct){await using var cn=await Open(ct);return await Scalar(cn,null,"SELECT COALESCE((SELECT max(id) FROM dispatch.change_log),0)+COALESCE((SELECT max(id_location) FROM dispatch.location),0)",ct);}
 
