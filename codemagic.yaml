@@ -1,0 +1,68 @@
+# Codemagic — STRATA Driver (Flutter app en la subcarpeta mobile_strata/)
+# La clave para un monorepo es working_directory: todo el workflow corre dentro
+# de mobile_strata, aunque este archivo viva en la raíz del repositorio.
+
+workflows:
+  # ---------------------------------------------------------------------------
+  # ANDROID — genera un APK. Para que sea INSTALABLE debe ir firmado:
+  # sube un keystore en Codemagic (Teams/App > Code signing identities > Android)
+  # con el nombre de referencia "strata_keystore" y Codemagic lo inyecta.
+  # ---------------------------------------------------------------------------
+  android-release:
+    name: STRATA Driver · Android
+    instance_type: linux_x2
+    max_build_duration: 60
+    working_directory: mobile_strata
+    environment:
+      flutter: stable           # el proyecto pide Flutter >= 3.50 / Dart >= 3.14
+      android_signing:
+        - strata_keystore       # referencia al keystore subido en Codemagic
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Build APK release
+        script: flutter build apk --release
+    artifacts:
+      - build/**/outputs/**/*.apk
+      - build/**/outputs/mapping/**/mapping.txt
+    publishing:
+      email:
+        recipients:
+          - casc2024@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  # ---------------------------------------------------------------------------
+  # iOS — genera un .ipa. REQUISITOS: cuenta Apple Developer + integración
+  # "App Store Connect API key" configurada en Codemagic. Sin eso, iOS no
+  # se puede firmar y no habrá .ipa instalable.
+  # ---------------------------------------------------------------------------
+  ios-release:
+    name: STRATA Driver · iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    working_directory: mobile_strata
+    integrations:
+      app_store_connect: strata_asc_key   # nombre de tu API key en Codemagic
+    environment:
+      flutter: stable
+      ios_signing:
+        distribution_type: ad_hoc          # o app_store para TestFlight
+        bundle_identifier: com.jck.strata.driver
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Pod install
+        script: find . -name "Podfile" -execdir pod install \;
+      - name: Build IPA
+        script: flutter build ipa --release
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      email:
+        recipients:
+          - casc2024@gmail.com
+        notify:
+          success: true
+          failure: true
