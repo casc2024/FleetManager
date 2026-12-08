@@ -4,7 +4,7 @@ Aplicación Flutter para Android e iOS conectada al módulo Dispatch de FleetMan
 
 ## Funcionalidad
 
-- **Jobs:** vincular el conductor una vez desde la web y cargar automáticamente sus nuevas asignaciones; también admite enlaces privados individuales. Consultar órdenes, aceptar, iniciar y completar trabajos.
+- **Jobs:** identificar el conductor una vez desde Settings y recibir automáticamente las solicitudes en estado Pendiente, con Aceptar solicitud. Jobs ya no abre Conectar trabajo. Consultar órdenes, aceptar, iniciar y completar trabajos.
 - **New Ticket:** cámara o galería, OCR local, edición de datos, bruto/tara/neto, confirmación manual y coordenadas opcionales.
 - **History:** tickets capturados, fotos originales y cola local con reintento o descarte explícito.
 - **Timesheets:** horas reales de inicio y fin registradas por el servidor, consulta de solo lectura.

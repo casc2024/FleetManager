@@ -1,22 +1,25 @@
-# Asignaciones y notificaciones de STRATA Driver 1.2.0
+# Asignaciones y notificaciones de STRATA Driver 1.2.1
 
 ## Flujo implementado
 
 1. En la web de Dispatch, seleccionar **Vincular app** en el conductor correcto.
 2. Entregar el enlace privado únicamente a ese conductor. Expira a los 15 minutos,
    se utiliza una sola vez y no se consume por abrirlo en un navegador.
-3. En Android/iOS, pegar el enlace en la pantalla de conexión de STRATA Driver.
-   La app muestra el nombre del conductor vinculado. Puede vincularse antes de
-   tener trabajos; las asignaciones posteriores aparecen automáticamente.
-4. Activar **Settings → Notificaciones** y conceder permiso al teléfono.
-5. Al asignar un trabajo desde la web, PostgreSQL registra un evento dirigido al
+3. En Android/iOS, abrir **Settings → Identificar conductor** y utilizar una sola
+   vez el código/enlace de activación. Jobs abre directamente, sin formulario de
+   conectar órdenes ni botón «+». La app muestra el nombre y el servidor del
+   conductor, y confirma si la vinculación sigue siendo válida.
+4. Cada nueva asignación aparece en **Jobs → Pendiente**, antes de los trabajos
+   en progreso, con **Aceptar solicitud**. No se introducen enlaces por orden.
+5. Activar **Settings → Notificaciones** y conceder permiso al teléfono.
+6. Al asignar un trabajo desde la web, PostgreSQL registra un evento dirigido al
    `id_driver` asignado. El servidor entrega el aviso exclusivamente a los dispositivos
    activos vinculados a ese mismo conductor. No hay un canal global de conductores.
-6. Al tocar el aviso, la app consulta sus asignaciones con la credencial privada del
+7. Al tocar el aviso, la app consulta sus asignaciones con la credencial privada del
    dispositivo y abre el trabajo. El payload push no contiene enlaces privados.
-7. Al pulsar **Aceptar trabajo**, el servidor actualiza el estado y crea en la misma
+8. Al pulsar **Aceptar solicitud**, el servidor actualiza el estado y crea en la misma
    transacción la notificación web: **«[Conductor] aceptó el trabajo [Orden]»**.
-8. La campana de la web muestra el aviso al usuario que creó la asignación; los
+9. La campana de la web muestra el aviso al usuario que creó la asignación; los
    administradores pueden consultar todas las aceptaciones del módulo. El estado
    leído se conserva por usuario. Reintentar la misma aceptación no genera duplicados.
 
@@ -51,19 +54,28 @@ Los enlaces de vinculación y las credenciales del dispositivo se almacenan como
 hashes en PostgreSQL. La credencial del móvil se conserva en el almacén cifrado y
 se envía mediante Authorization Bearer por HTTPS, nunca en el payload push.
 Desvincular el conductor revoca el acceso a nuevas asignaciones y a sus avisos;
-se exige resolver los envíos pendientes antes de hacerlo. Los enlaces privados
+se exige resolver los envíos pendientes antes de hacerlo. Si el servidor confirma
+que la credencial antigua no existe (401/403), se permite limpiarla para reactivar
+el conductor; una falla de conexión no borra la vinculación. Los enlaces privados
 individuales mantienen su modelo de autorización existente.
 
 Recompilar y desplegar/reiniciar FleetManager para habilitar las nuevas rutas.
-Las pruebas utilizaron una base PostgreSQL temporal; no se aplicó esta migración
-a la base del usuario ni se reinició su servidor existente.
+Las migraciones faltaban en la base remota configurada que contiene ORD-000009.
+Durante la corrección se aplicaron allí y se recuperaron sus asignaciones pendientes
+sin modificar órdenes. El evento de ORD-000009 quedó registrado. Las consultas de
+vinculación no encontraron dispositivos activos en esa base. La URL de Railway
+responde a las rutas de vinculación y salud; para consultar el feed del conductor
+se requiere su credencial privada.
 
 ## Firebase y Android/iOS
 
 La entrega con la aplicación cerrada necesita Firebase Cloud Messaging y, en iOS,
 Apple Push Notification service. El proyecto Firebase todavía está pendiente de
 crear/configurar. Sin esa configuración la app puede cargar sus asignaciones y
-mostrar avisos locales mientras está activa; no promete avisos con la app cerrada.
+mostrar las solicitudes y avisos locales mientras está activa. La consulta ocurre
+cada 30 segundos o al actualizar; la versión 1.2.1 no suprime estos avisos por el
+solo hecho de tener Firebase configurado. Consulta y push usan el mismo ID para
+evitar duplicados. No se prometen avisos con la app cerrada sin Firebase/APNs.
 
 1. Crear el proyecto en https://console.firebase.google.com/.
 2. Registrar Android con **com.strata.strata_driver** e iOS con
@@ -123,10 +135,10 @@ No se utiliza FCM web ni se crea una aplicación Windows de escritorio.
 
 ## Validación
 
-Resultado: 32 pruebas móviles verificadas (incluida la interfaz de asignación y
-aceptación), 37 comprobaciones del servidor/PostgreSQL y pruebas de navegador en
+Resultado: 35 pruebas móviles verificadas (incluida la interfaz de asignación y
+aceptación), 39 comprobaciones del servidor/PostgreSQL y pruebas de navegador en
 Chrome y Edge. Análisis Flutter sin incidencias y servidor compilado sin errores.
-APK Android 1.2.0 generado e instalado en emulador.
+APK Android 1.2.1 generado e instalado en emulador.
 
 - Pruebas PostgreSQL con dos conductores y dispositivos Android/iOS: destino
   exclusivo, aislamiento de consultas, vinculación de un solo uso y caducidad,
@@ -146,3 +158,12 @@ APK Android 1.2.0 generado e instalado en emulador.
 La activación final requiere aplicar la migración, desplegar el servidor,
 configurar Firebase/APNs y comprobar con dos teléfonos reales que solo el
 conductor asignado recibe el aviso, acepta y actualiza la campana web.
+
+## Actualizar la app instalada
+
+El despliegue web de Railway no actualiza el binario del iPhone. Recompilar la
+versión **1.2.1 (build 6)** con el flujo iOS correspondiente de Codemagic/Mac y
+actualizar la instalación del teléfono. Si muestra una identidad antigua no
+verificada, desvincularla desde Settings (sin envíos pendientes) y activar el
+conductor correcto una sola vez. No se ha generado un IPA ni ejecutado una
+compilación iOS desde Windows.

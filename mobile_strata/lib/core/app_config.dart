@@ -10,9 +10,10 @@ abstract final class AppConfig {
 }
 
 class AppFailure implements Exception {
-  const AppFailure(this.message, {this.retryable = false});
+  const AppFailure(this.message, {this.retryable = false, this.statusCode});
   final String message;
   final bool retryable;
+  final int? statusCode;
   @override
   String toString() => message;
 }

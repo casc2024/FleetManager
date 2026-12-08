@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'features/jobs/driver_view_model.dart';
-import 'presentation/connect_screen.dart';
 import 'presentation/home_shell.dart';
 import 'presentation/theme.dart';
 
@@ -17,8 +16,6 @@ class StrataApp extends StatelessWidget {
       theme: StrataTheme.light,
       home: !model.initialized
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : model.sessions.isEmpty && model.driver == null
-          ? ConnectScreen(model)
           : HomeShell(model),
     ),
   );

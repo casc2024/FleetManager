@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/models.dart';
 import '../features/jobs/driver_view_model.dart';
-import 'connect_screen.dart';
+import 'driver_activation.dart';
 import 'job_details_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -117,6 +117,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             children: [
               if (model.busy) const LinearProgressIndicator(),
               ErrorNotice(model.error),
+              ..._assignmentBanner(),
+              if (model.driver == null && model.notifications != null)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Identifica al conductor una sola vez en Settings',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const Text(
+                          'Después de activar el conductor, las solicitudes de Dispatch aparecerán aquí en estado Pendiente.',
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _index = 3),
+                          child: const Text('Ir a Settings'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (model.notice != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -169,31 +192,107 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     ),
   );
-  List<Widget> _jobs() => [
-    SectionTitle(
-      'Jobs',
-      trailing: IconButton(
-        tooltip: 'Conectar otro trabajo',
-        icon: const Icon(Icons.add),
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => ConnectScreen(model, canClose: true),
+  List<Widget> _assignmentBanner() {
+    final notices = model.notifications;
+    if (notices == null) return [];
+    final unread = notices.items.where(
+      (n) => n['read'] != true && n['title'] == 'Nuevo trabajo asignado',
+    );
+    if (unread.isEmpty) return [];
+    final item = unread.first;
+    return [
+      Semantics(
+        liveRegion: true,
+        child: Card(
+          color: const Color(0xFFEAF8F1),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Nuevo trabajo asignado',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+                Text(text(item, 'body')),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    TextButton(
+                      onPressed: () async {
+                        await model.refresh();
+                        if (!mounted) return;
+                        final session = text(item, 'sessionId');
+                        await notices.markRead(text(item, 'id'));
+                        if (!mounted) return;
+                        if (model.jobs.any((j) => j.sessionId == session)) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => JobDetailsScreen(model, session),
+                            ),
+                          );
+                        } else {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => NotificationsScreen(model),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text('Ver trabajo'),
+                    ),
+                    TextButton(
+                      onPressed: () => notices.markRead(text(item, 'id')),
+                      child: const Text('Cerrar aviso'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
+    ];
+  }
+
+  List<AssignedJob> get _orderedJobs {
+    final result = [...model.jobs];
+    result.sort((a, b) {
+      final priority = (a.status == 'Assigned' ? 0 : 1).compareTo(
+        b.status == 'Assigned' ? 0 : 1,
+      );
+      return priority != 0 ? priority : b.id.compareTo(a.id);
+    });
+    return result;
+  }
+
+  Future<void> _acceptRequest(AssignedJob job) async {
+    if (await confirmAction(
+      context,
+      'Aceptar solicitud',
+      '¿Aceptar el trabajo ${job.orderNumber} de Dispatch?',
+      action: 'Aceptar',
+    )) {
+      await model.transition(job);
+    }
+  }
+
+  List<Widget> _jobs() => [
+    const SectionTitle('Jobs'),
     const Text(
-      'Selecciona un trabajo para ver la ruta y registrar un ticket.',
+      'Las solicitudes de Dispatch aparecen automáticamente. Revisa y acepta los trabajos pendientes.',
       style: TextStyle(color: StrataTheme.gray),
     ),
     const SizedBox(height: 18),
     if (model.jobs.isEmpty)
       const Text(
-        'No hay trabajos disponibles. Actualiza o revisa los enlaces en Settings.',
+        'No hay solicitudes pendientes. Las nuevas asignaciones aparecerán aquí.',
       ),
-    for (final job in model.jobs)
+    for (final job in _orderedJobs)
       Card(
+        color: job.status == 'Assigned' ? const Color(0xFFFFFCF0) : null,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () {
@@ -222,10 +321,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       ),
                     ),
                     Text(
-                      displayStatus(job.status),
-                      style: const TextStyle(
+                      job.status == 'Assigned'
+                          ? 'Pendiente'
+                          : displayStatus(job.status),
+                      style: TextStyle(
                         fontSize: 12,
-                        color: StrataTheme.gray,
+                        color: job.status == 'Assigned'
+                            ? const Color(0xFF966000)
+                            : StrataTheme.gray,
+                        fontWeight: job.status == 'Assigned'
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                       ),
                     ),
                   ],
@@ -247,6 +353,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 Text(
                   '${text(job.order, 'material')} · ${text(job.job, 'truck', 'Camión pendiente')}',
                 ),
+                if (job.status == 'Assigned') ...[
+                  const SizedBox(height: 12),
+                  const Text('Solicitud pendiente de tu aceptación.'),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: model.busy || job.cached
+                        ? null
+                        : () => _acceptRequest(job),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Aceptar solicitud'),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -450,8 +568,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           title: Text(
             'Conductor vinculado: ${text(model.driver!, 'driverName')}',
           ),
-          subtitle: const Text(
-            'Las nuevas asignaciones se cargan automáticamente para este conductor.',
+          subtitle: Text(
+            'Servidor: ${Uri.tryParse(text(model.driver!, "origin"))?.host ?? "Sin servidor"}\n${model.driverVerified ? "Identidad confirmada por Dispatch" : "Vinculación sin verificar. Actualiza con conexión."}',
           ),
           trailing: IconButton(
             tooltip: 'Desvincular conductor',
@@ -537,18 +655,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 10),
             const Text(
-              'Cada enlace autoriza un solo trabajo. Los enlaces privados se guardan en el almacenamiento seguro del dispositivo.',
+              'La identificación del conductor se realiza una sola vez. Cada nueva orden llega automáticamente a Jobs como Pendiente.',
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ConnectScreen(model, canClose: true),
-                ),
-              ),
+              onPressed: model.driver == null
+                  ? () => showDriverActivation(context, model)
+                  : null,
               icon: const Icon(Icons.add_link),
-              label: const Text('Conectar trabajo'),
+              label: Text(
+                model.driver == null
+                    ? 'Identificar conductor'
+                    : 'Conductor identificado',
+              ),
             ),
           ],
         ),
@@ -593,7 +712,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     const SizedBox(height: 20),
     const Text(
-      'STRATA Driver 1.2.0\nAndroid / iOS\nConexión HTTPS con la API de Dispatch',
+      'STRATA Driver 1.2.1\nAndroid / iOS\nConexión HTTPS con la API de Dispatch',
       style: TextStyle(color: StrataTheme.gray, fontSize: 12),
     ),
   ];

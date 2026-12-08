@@ -256,7 +256,7 @@ class DriverNotifications extends ChangeNotifier {
         (j) => j.sessionId == pending['sessionId'] && !j.cached,
       );
       if (matching.isEmpty) continue;
-      if (!service.pushConfigured && matching.first.status == 'Assigned') {
+      if (matching.first.status == 'Assigned') {
         await _add(
           text(pending, 'id'),
           text(pending, 'sessionId'),

@@ -1,7 +1,7 @@
 name: strata_driver
 description: STRATA Driver for Android and iOS. Secure Dispatch jobs, tickets, OCR and offline synchronization.
 publish_to: none
-version: 1.2.0+5
+version: 1.2.1+6
 
 environment:
   sdk: '>=3.14.0 <4.0.0'

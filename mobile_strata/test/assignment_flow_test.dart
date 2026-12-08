@@ -5,6 +5,7 @@ import 'package:strata_driver/features/jobs/driver_view_model.dart';
 import 'package:strata_driver/data/driver_repository_impl.dart';
 import 'package:strata_driver/domain/models.dart';
 import 'package:strata_driver/features/notifications/driver_notifications.dart';
+import 'package:strata_driver/core/app_config.dart';
 
 import 'repository_test.dart' show MemoryStore, FakeApi;
 import 'notifications_test.dart' show FakeNotices;
@@ -23,6 +24,7 @@ class InteractiveAssignmentApi extends AssignmentApi {
 
 class AssignmentApi extends FakeApi {
   final assigned = <Json>[];
+  int? revokeStatus;
   @override
   Future<Json> driverCall(
     Uri origin, {
@@ -30,6 +32,13 @@ class AssignmentApi extends FakeApi {
     String? credential,
     Json? body,
   }) async {
+    if (path == '/revoke' && revokeStatus != null) {
+      throw AppFailure(
+        'fixture revoke failure',
+        statusCode: revokeStatus,
+        retryable: revokeStatus! >= 500,
+      );
+    }
     driverCalls.add({'path': path, 'credential': credential, 'body': body});
     if (path == '/pair') {
       return {
@@ -48,6 +57,81 @@ class AssignmentApi extends FakeApi {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'Driver activation is available only in Settings, never as a job connection screen',
+    (tester) async {
+      final api = AssignmentApi(), store = MemoryStore();
+      final repo = DriverRepositoryImpl(api, store);
+      final driver = DriverViewModel(repo, FakeDevice());
+      await driver.initialize();
+      await tester.pumpWidget(StrataApp(driver));
+      await tester.pumpAndSettle();
+      expect(find.text('Jobs'), findsWidgets);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Conectar trabajo'), findsNothing);
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Identificar conductor'),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'b' * 64);
+      await tester.tap(find.widgetWithText(FilledButton, 'Activar conductor'));
+      await tester.pumpAndSettle();
+      expect(driver.driver!['driverName'], 'Driver A');
+      expect(driver.driverVerified, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Conectar trabajo'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      driver.dispose();
+      api.close();
+    },
+  );
+  test('Configured Firebase must not suppress an assignment discovered while iOS is open', () async {
+    final store = MemoryStore(),
+        api = AssignmentApi(),
+        service = FakeNotices(pushConfigured: true);
+    final repo = DriverRepositoryImpl(api, store);
+    await repo.pairDriver(
+      'https://dispatch.example.com/dispatch-driver-connect/${'b' * 64}',
+    );
+    final notices = DriverNotifications(store, api, service);
+    await notices.initialize();
+    await notices.setEnabled(true);
+    api.assigned.add({
+      'id': 7,
+      'token': '1234567890abcdef1234567890abcdef',
+      'status': 'Assigned',
+      'eventId': 11,
+    });
+    await repo.synchronizeAssignments();
+    final session = (await repo.sessions()).single;
+    final job = AssignedJob.fromJson(session.id, {
+      'job': {'id': 7, 'status': 'Assigned'},
+      'order': {'name': 'Tarea A'},
+      'messages': <Json>[],
+      'tickets': <Json>[],
+    });
+    await notices.observe([job]);
+    expect(notices.items.length, 1);
+    expect(service.shown.length, 1);
+    notices.pullAssignments = repo.synchronizeAssignments;
+    await notices.receivePush({
+      'type': 'job_assigned',
+      'deviceId': 'device-a',
+      'jobId': '7',
+      'eventId': 'assignment:11',
+    });
+    expect(notices.items.length, 1);
+    expect(service.shown.length, 1);
+    api.assigned.single['eventId'] = 12;
+    await repo.synchronizeAssignments();
+    await notices.observe([job]);
+    expect(notices.items.length, 2);
+    expect(service.shown.length, 2);
+    notices.dispose();
+    api.close();
+  });
   testWidgets(
     'A paired driver receives a future assignment and accepts it from the app',
     (tester) async {
@@ -76,13 +160,17 @@ void main() {
       await driver.refresh();
       await tester.pumpAndSettle();
       expect(notices.items.single['title'], 'Nuevo trabajo asignado');
-      await tester.tap(find.text('Test job').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Aceptar trabajo'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Aceptar trabajo').last,
+      expect(find.text('Pendiente'), findsOneWidget);
+      expect(find.byTooltip('Conectar otro trabajo'), findsNothing);
+      expect(find.text('Conectar trabajo'), findsNothing);
+      await Scrollable.ensureVisible(
+        tester.element(find.widgetWithText(FilledButton, 'Aceptar solicitud')),
+        alignment: 0.5,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Aceptar solicitud'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Aceptar'));
       await tester.pumpAndSettle();
       expect(api.calls.where((c) => c['status'] == 'Accepted').length, 1);
       expect(driver.jobs.single.status, 'Accepted');
@@ -121,6 +209,20 @@ void main() {
     expect(notices.items.single['title'], 'Nuevo trabajo asignado');
     expect(service.shown.length, 1);
     notices.dispose();
+    api.close();
+  });
+  test('An obsolete device binding can be removed after a server 401, but not after a connection failure', () async {
+    final store = MemoryStore(), api = AssignmentApi();
+    final repo = DriverRepositoryImpl(api, store);
+    await repo.pairDriver(
+      'https://dispatch.example.com/dispatch-driver-connect/${'b' * 64}',
+    );
+    api.revokeStatus = 500;
+    await expectLater(repo.disconnectDriver(), throwsA(isA<AppFailure>()));
+    expect(await repo.driverBinding(), isNotNull);
+    api.revokeStatus = 401;
+    await repo.disconnectDriver();
+    expect(await repo.driverBinding(), isNull);
     api.close();
   });
   test('Pairing before assignment imports future jobs and opens only a matching driver push', () async {

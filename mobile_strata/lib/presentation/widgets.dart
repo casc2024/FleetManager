@@ -14,7 +14,7 @@ String displayTime(dynamic raw) {
 
 String displayStatus(String status) =>
     const {
-      'Assigned': 'Asignado',
+      'Assigned': 'Pendiente',
       'Accepted': 'Aceptado',
       'In progress': 'En progreso',
       'Completed': 'Completado',

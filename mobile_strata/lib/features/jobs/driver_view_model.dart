@@ -19,6 +19,7 @@ class DriverViewModel extends ChangeNotifier {
   final DriverRepository repository;
   final DeviceServices device;
   Json? driver;
+  bool driverVerified = false;
   List<DriverSession> sessions = [];
   List<AssignedJob> jobs = [];
   List<PendingOperation> pending = [];
@@ -61,9 +62,11 @@ class DriverViewModel extends ChangeNotifier {
     _notify();
     try {
       driver = await repository.driverBinding();
+      driverVerified = false;
       String? assignmentError;
       try {
         await repository.synchronizeAssignments();
+        driverVerified = driver != null;
       } on AppFailure catch (e) {
         assignmentError = e.message;
       }
@@ -149,6 +152,7 @@ class DriverViewModel extends ChangeNotifier {
 
   Future<void> unpairDriver() async {
     try {
+      await stopTracking();
       await repository.disconnectDriver();
       await notifications?.clearInbox();
       driver = null;

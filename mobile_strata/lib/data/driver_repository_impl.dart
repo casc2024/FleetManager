@@ -114,21 +114,26 @@ class DriverRepositoryImpl implements DriverRepository {
         final sessionId = sha256
             .convert(utf8.encode('${link.origin}/${link.token}'))
             .toString();
+        final previous = await store.read('assignment_index', id.toString());
+        final eventId = text(row, 'eventId').isEmpty
+            ? 'assignment-job:$id'
+            : 'assignment:${row['eventId']}';
+        if (text(row, 'status') == 'Assigned' &&
+            (previous == null ||
+                previous['deviceId'] != binding['deviceId'] ||
+                previous['eventId'] != eventId)) {
+          await store.write('assignment_discovery', eventId, {
+            'id': eventId,
+            'sessionId': sessionId,
+            'deviceId': binding['deviceId'],
+          });
+        }
         await store.write('assignment_index', id.toString(), {
           'sessionId': sessionId,
           'deviceId': binding['deviceId'],
+          'eventId': eventId,
         });
         if (!sessionsNow.any((s) => s.id == sessionId)) {
-          if (text(row, 'status') == 'Assigned') {
-            final eventId = text(row, 'eventId').isEmpty
-                ? 'assignment-job:$id'
-                : 'assignment:${row['eventId']}';
-            await store.write('assignment_discovery', eventId, {
-              'id': eventId,
-              'sessionId': sessionId,
-              'deviceId': binding['deviceId'],
-            });
-          }
           sessionsNow.add(
             DriverSession(
               id: sessionId,
@@ -155,12 +160,16 @@ class DriverRepositoryImpl implements DriverRepository {
     }
     final binding = await driverBinding();
     if (binding == null) return;
-    await api.driverCall(
-      Uri.parse(text(binding, 'origin')),
-      path: '/revoke',
-      credential: text(binding, 'deviceToken'),
-      body: {},
-    );
+    try {
+      await api.driverCall(
+        Uri.parse(text(binding, 'origin')),
+        path: '/revoke',
+        credential: text(binding, 'deviceToken'),
+        body: {},
+      );
+    } on AppFailure catch (e) {
+      if (e.statusCode != 401 && e.statusCode != 403) rethrow;
+    }
     for (final s in await sessions()) {
       await store.delete('cache', s.id);
       await store.delete('notification_snapshot', s.id);

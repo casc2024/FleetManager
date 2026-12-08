@@ -71,7 +71,9 @@ class DriverApi {
           result['ok'] == false) {
         final status = response.statusCode;
         final message = status == 404 || status == 401 || status == 403
-            ? 'El enlace de este trabajo ya no está disponible. Contacta a despacho.'
+            ? credential != null
+                  ? 'La vinculación del teléfono no es válida en este servidor. Comprueba el dominio y vuelve a vincular tu conductor desde Dispatch.'
+                  : 'El enlace de este trabajo ya no está disponible. Contacta a despacho.'
             : text(
                 result,
                 'mensaje',
@@ -80,6 +82,7 @@ class DriverApi {
         throw AppFailure(
           message,
           retryable: status >= 500 || status == 408 || status == 429,
+          statusCode: status,
         );
       }
       return result;

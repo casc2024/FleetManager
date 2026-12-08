@@ -217,7 +217,12 @@ class NativeNotificationService implements NotificationService {
         visibility: NotificationVisibility.private,
         icon: 'ic_strata_notification',
       ),
-      iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentSound: true,
+        presentBanner: true,
+        presentList: true,
+      ),
     ),
   );
   @override

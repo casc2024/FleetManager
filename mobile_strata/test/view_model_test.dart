@@ -134,22 +134,23 @@ void main() {
     model.dispose();
     api.close();
   });
-  testWidgets(
-    'App presents secure connection form before any job is connected',
-    (tester) async {
-      final api = FakeApi();
-      final model = DriverViewModel(
-        DriverRepositoryImpl(api, MemoryStore()),
-        FakeDevice(),
-      );
-      await model.initialize();
-      await tester.pumpWidget(StrataApp(model));
-      await tester.pumpAndSettle();
-      expect(find.text('STRATA Driver'), findsWidgets);
-      expect(find.byType(TextField), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      model.dispose();
-      api.close();
-    },
-  );
+  testWidgets('App opens Jobs without asking for a link for each order', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    final model = DriverViewModel(
+      DriverRepositoryImpl(api, MemoryStore()),
+      FakeDevice(),
+    );
+    await model.initialize();
+    await tester.pumpWidget(StrataApp(model));
+    await tester.pumpAndSettle();
+    expect(find.text('STRATA Driver'), findsWidgets);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Jobs'), findsWidgets);
+    expect(find.text('Conectar trabajo'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    model.dispose();
+    api.close();
+  });
 }
