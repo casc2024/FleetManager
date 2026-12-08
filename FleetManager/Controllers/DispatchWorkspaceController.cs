@@ -24,6 +24,9 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
+    [HttpPost("drivers/{driver:long}/pairing")] public Task<IActionResult> PairDriver(long driver,CancellationToken ct)=>Run(async()=>await repo.CreateDriverPairing(driver,U(),ct));
+    [HttpGet("notifications")] public Task<IActionResult> Notifications(CancellationToken ct)=>Run(async()=>await repo.WebNotifications(U(),User.Usuario()?.IsAdmin==true,ct));
+    [HttpPost("notifications/{id:long}/read")] public Task<IActionResult> ReadNotification(long id,CancellationToken ct)=>Run(async()=>await repo.ReadWebNotification(id,U(),User.Usuario()?.IsAdmin==true,ct));
     [HttpGet("company-settings")]public Task<IActionResult> CompanySettings(CancellationToken ct)=>Run(async()=>await repo.CompanySettings(ct));
     [HttpGet("module-users")]public Task<IActionResult> ModuleUsers(CancellationToken ct)=>Run(async()=>await repo.ModuleUsers(ct));
     [HttpGet("accounts")]public Task<IActionResult> Accounts(CancellationToken ct)=>Run(async()=>await repo.Accounts(ct));
@@ -158,6 +161,15 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     }
     [AllowAnonymous][HttpGet("/dispatch-driver/{token}")]public IActionResult Driver(string token){ViewData["Token"]=token;return View("~/Views/Dispatch/MobileJob.cshtml");}
     [AllowAnonymous][HttpGet("mobile/{token}")]public async Task<IActionResult> Mobile(string token,CancellationToken ct){var data=await repo.Mobile(token,ct);Response.Headers.CacheControl="no-store";return data==null?NotFound():Json(data);}
+    [AllowAnonymous][HttpPost("mobile/{token}/notifications/register")][RequestSizeLimit(8192)]
+    public Task<IActionResult> RegisterPush(string token,[FromBody]MobilePushRegistration req,CancellationToken ct)
+    {
+        if (!HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("DispatchPush:Enabled"))
+            return Task.FromResult<IActionResult>(StatusCode(503,new {mensaje="Push is not configured on this Dispatch server."}));
+        return Run(async()=>await repo.RegisterMobilePush(token,req,ct));
+    }
+    [AllowAnonymous][HttpPost("mobile/{token}/notifications/unregister")][RequestSizeLimit(1024)]
+    public Task<IActionResult> UnregisterPush(string token,[FromBody]MobilePushRemoval req,CancellationToken ct)=>Run(async()=>await repo.UnregisterMobilePush(token,req,ct));
     [AllowAnonymous][HttpPost("mobile/{token}/status")]public Task<IActionResult> MobileStatus(string token,[FromBody]JsonObject req,CancellationToken ct)=>Run(async()=>await repo.MobileStatus(token,req["status"]?.ToString()??"",HttpContext.Ip(),ct));
     [AllowAnonymous][HttpPost("mobile/{token}/ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> MobileTicket(string token,[FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,"driver",HttpContext.Ip(),ct,token));
     [AllowAnonymous][HttpPost("mobile/{token}/message")]public Task<IActionResult> MobileMessage(string token,[FromBody]WorkspaceMessage req,CancellationToken ct)=>Run(async()=>await repo.Message(req,"driver",HttpContext.Ip(),ct,token));

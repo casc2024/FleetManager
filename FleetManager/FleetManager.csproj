@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
     <PackageReference Include="Npgsql" Version="8.0.5" />
   </ItemGroup>
 

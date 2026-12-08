@@ -62,6 +62,7 @@ builder.Services.AddSingleton<IMaterialIqRepositorio, MaterialIqRepositorioPostg
 // Dispatch & Ticket Management (esquema "dispatch", nuevo): órdenes de despacho + SMS (Twilio) + tickets
 builder.Services.AddSingleton<IDispatchRepositorio, DispatchRepositorioPostgres>();
 builder.Services.AddSingleton<DispatchWorkspaceRepository>();
+builder.Services.AddHostedService<DispatchPushWorker>();
 builder.Services.AddSingleton<IServicioSms, ServicioSms>();
 
 // --- NBR Ready Mix: control diario de mezcladoras (esquema "mezcladoras") ---

@@ -61,9 +61,25 @@ public partial class DispatchWorkspaceRepository
         if(DispatchTicketExtraction.Validate(req.Extraction,photo!=null) is {} extractionError)return Resultado.Mal(extractionError);
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var job=(await Rows(cn,tx,JobSelect+(token==null?" WHERE j.id_job=@j":" WHERE j.token=@token")+" FOR UPDATE OF j",ct,("j",req.JobId),("token",token??""))).OfType<JsonObject>().FirstOrDefault();
-        if(job==null)return Resultado.Mal("Job not found.");if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
+        if(job==null)return Resultado.Mal("Job not found.");
+        // Keep retries within the authenticated job and the existing transaction lock.
+        // The optional key preserves compatibility with the browser and native clients.
+        string? submissionHash=null;
+        if(req.ClientSubmissionId is {} submissionId){
+            if(submissionId==Guid.Empty)return Resultado.Mal("Invalid client submission ID.");
+            var canonical=System.Text.Json.JsonSerializer.Serialize(req with {JobId=Id(job),PhotoBase64=null,PhotoMime=mime});
+            var photoHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(photo??[]));
+            submissionHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical+photoHash)));
+            var existing=(await Rows(cn,tx,"SELECT jsonb_build_object('id',id_ticket,'hash',review_data->'clientSubmission'->>'hash')::text FROM dispatch.ticket WHERE id_job=@j AND review_data->'clientSubmission'->>'id'=@key",ct,("j",Id(job)),("key",submissionId.ToString("D")))).OfType<JsonObject>().FirstOrDefault();
+            if(existing!=null){
+                if(Text(existing,"hash")!=submissionHash)return Resultado.Mal("This submission ID was already used for different ticket data.");
+                await tx.CommitAsync(ct);return Resultado.Bien("Load already captured.",new{id=Id(existing),alreadyCaptured=true});
+            }
+        }
+        if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
         var captureReview=DispatchTicketExtraction.Review(req.Extraction,user);
+        if(req.ClientSubmissionId is {} clientId)captureReview["clientSubmission"]=new JsonObject{["id"]=clientId.ToString("D"),["hash"]=submissionHash};
         var orderId=Id(job,"orderId");var jobId=Id(job);var rate=Number(job,"vendorRate")??0;
         var freight=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),rate,tons.Value,1,null);
         var id=await Scalar(cn,tx,"""

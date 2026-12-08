@@ -10,7 +10,7 @@ public record WorkspaceJobTarget(long Id,int Revision);
 public record WorkspaceBulkJobs(WorkspaceJobTarget[] Jobs,string Action,JsonObject? Data=null);
 public record WorkspaceMessage(long OrderId,long? JobId,string Body,bool SendSms=false);
 public record WorkspaceLocation(double Latitude,double Longitude,double? Accuracy,DateTimeOffset? CapturedAt=null,Guid? SampleId=null,double? SpeedMps=null);
-public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime,WorkspaceTicketExtraction? Extraction=null);
+public record WorkspaceTicket(long JobId,string TicketNumber,decimal? NetTons,decimal? GrossLb,decimal? TareLb,string? PhotoBase64,string? PhotoMime,WorkspaceTicketExtraction? Extraction=null,Guid? ClientSubmissionId=null);
 public record WorkspaceTicketExtraction(string? OcrText,string? TicketDate,string? TicketTime,string? Material,decimal? Confidence,bool Reviewed=false,decimal? Latitude=null,decimal? Longitude=null,string? LocationSource=null);
 public record WorkspaceDigest(long OrderId,string[] To);
 
