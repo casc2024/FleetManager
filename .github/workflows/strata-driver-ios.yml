@@ -1,0 +1,94 @@
+name: STRATA Driver - iOS unsigned
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: strata-driver-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile_strata
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.50.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git flutter-sdk
+          echo "$RUNNER_TEMP/flutter-sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain versions
+        run: |
+          set -euo pipefail
+          flutter --version
+          xcodebuild -version
+          flutter precache --ios
+
+      - name: Restore package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: strata-ios-pub-${{ runner.os }}-3.50.2-${{ hashFiles('mobile_strata/pubspec.lock') }}
+          restore-keys: strata-ios-pub-${{ runner.os }}-3.50.2-
+
+      - name: Resolve dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p build-logs
+          flutter pub get 2>&1 | tee build-logs/pub-get.log
+
+      - name: Analyze Flutter code
+        run: |
+          set -euo pipefail
+          flutter analyze --no-pub 2>&1 | tee build-logs/analyze.log
+
+      - name: Build iPhone application without signing
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --no-pub --verbose 2>&1 | tee build-logs/ios-build.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          test -d build/ios/iphoneos/Runner.app
+          mkdir -p build/unsigned/Payload
+          ditto build/ios/iphoneos/Runner.app build/unsigned/Payload/Runner.app
+          cd build/unsigned
+          zip -qry STRATA-Driver-unsigned.ipa Payload
+          unzip -t STRATA-Driver-unsigned.ipa
+          {
+            echo '### STRATA Driver iOS'
+            echo 'Download STRATA-Driver-iOS-unsigned from Artifacts below.'
+            echo 'The IPA is unsigned: it needs Apple signing before installation on an iPhone.'
+            echo 'Push notification delivery also requires the proper APNs signing entitlement and configuration.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: STRATA-Driver-iOS-unsigned
+          path: mobile_strata/build/unsigned/STRATA-Driver-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: STRATA-Driver-iOS-logs
+          path: mobile_strata/build-logs/
+          if-no-files-found: ignore
+          retention-days: 7

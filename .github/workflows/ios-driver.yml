@@ -1,0 +1,59 @@
+name: JCK Driver iOS build
+# Manual only. This does not publish an application or start a cloud job automatically.
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jck-driver-ios
+  cancel-in-progress: true
+jobs:
+  verify-ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Build simulator application
+        run: |
+          set -euo pipefail
+          xcodebuild -project mobile/ios/JCKDriver.xcodeproj -scheme JCKDriver \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath work/ios-simulator -resultBundlePath work/ios-simulator-build.xcresult \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Verify iPhone archive without signing
+        run: |
+          set -euo pipefail
+          xcodebuild -project mobile/ios/JCKDriver.xcodeproj -scheme JCKDriver \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath work/JCKDriver-unsigned.xcarchive -derivedDataPath work/ios-device \
+            -resultBundlePath work/ios-device-build.xcresult CODE_SIGNING_ALLOWED=NO archive
+      - name: Explain artifact limitations
+        run: |
+          {
+            echo '## JCK Driver iOS compilation'
+            echo 'Built on a hosted Mac; no personal Mac is needed.'
+            echo 'The unsigned device archive cannot be installed on an iPhone.'
+            echo 'Apple signing, provisioning and TestFlight are separate steps.'
+            echo 'Background GPS still needs testing on a physical phone.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep simulator app and unsigned device archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: JCK-Driver-iOS-unsigned-verification
+          path: |
+            work/ios-simulator/Build/Products/Debug-iphonesimulator/JCKDriver.app
+            work/JCKDriver-unsigned.xcarchive
+          retention-days: 7
+          if-no-files-found: error
+      - name: Keep Xcode diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JCK-Driver-iOS-build-diagnostics
+          path: work/*-build.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
