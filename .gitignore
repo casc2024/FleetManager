@@ -3,3 +3,6 @@ obj/
 .vs/
 *.user
 appsettings.Local.json
+
+# Local assistant worktrees are separate checkouts, not project submodules.
+**/.claude/worktrees/
