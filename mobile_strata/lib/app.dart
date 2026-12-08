@@ -17,7 +17,7 @@ class StrataApp extends StatelessWidget {
       theme: StrataTheme.light,
       home: !model.initialized
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : model.sessions.isEmpty
+          : model.sessions.isEmpty && model.driver == null
           ? ConnectScreen(model)
           : HomeShell(model),
     ),

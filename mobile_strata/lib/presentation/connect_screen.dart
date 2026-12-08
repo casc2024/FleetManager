@@ -67,14 +67,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     maxLines: 3,
                     enabled: !widget.model.busy,
                     decoration: const InputDecoration(
-                      labelText: 'Enlace del trabajo',
+                      labelText:
+                          'Enlace de vinculación del conductor o del trabajo',
                       hintText: 'https://tu-servidor/dispatch-driver/...',
                       prefixIcon: Icon(Icons.link),
                     ),
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Pega el enlace privado que te envió tu despachador. La app accede únicamente a ese trabajo.',
+                    'Para recibir nuevas asignaciones automáticamente, pega el enlace de vinculación de tu conductor generado en Dispatch. Los enlaces individuales abren un solo trabajo.',
                     style: TextStyle(fontSize: 13, color: StrataTheme.gray),
                   ),
                   const SizedBox(height: 24),

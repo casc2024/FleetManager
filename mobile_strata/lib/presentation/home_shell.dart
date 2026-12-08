@@ -8,6 +8,7 @@ import 'connect_screen.dart';
 import 'job_details_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'notifications_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell(this.model, {super.key});
@@ -23,12 +24,40 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    model.notifications?.addListener(_notificationTap);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _notificationTap());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    model.notifications?.removeListener(_notificationTap);
     super.dispose();
+  }
+
+  void _notificationTap() {
+    final notices = model.notifications;
+    if (!mounted || notices?.tappedSession == null) return;
+    final session = notices!.tappedSession!;
+    notices.tappedSession = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await model.refresh();
+      if (!mounted) return;
+      if (model.jobs.any((j) => j.sessionId == session)) {
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => JobDetailsScreen(model, session),
+          ),
+        );
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => NotificationsScreen(model)),
+        );
+      }
+    });
   }
 
   @override
@@ -43,6 +72,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       appBar: AppBar(
         title: const Text('STRATA Driver'),
         actions: [
+          if (model.notifications != null)
+            IconButton(
+              tooltip: 'Notificaciones',
+              icon: Badge(
+                isLabelVisible: model.notifications!.unread > 0,
+                label: Text('${model.notifications!.unread}'),
+                child: const Icon(Icons.notifications_outlined),
+              ),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => NotificationsScreen(model),
+                ),
+              ),
+            ),
           IconButton(
             tooltip: 'Sincronizar',
             onPressed: model.syncing ? null : () => model.synchronize(),
@@ -400,6 +444,87 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   ];
   List<Widget> _settings() => [
     const SectionTitle('Settings'),
+    if (model.driver != null)
+      Card(
+        child: ListTile(
+          title: Text(
+            'Conductor vinculado: ${text(model.driver!, 'driverName')}',
+          ),
+          subtitle: const Text(
+            'Las nuevas asignaciones se cargan automáticamente para este conductor.',
+          ),
+          trailing: IconButton(
+            tooltip: 'Desvincular conductor',
+            icon: const Icon(Icons.link_off),
+            onPressed: () async {
+              if (await confirmAction(
+                context,
+                '¿Desvincular conductor?',
+                'Este teléfono dejará de recibir sus nuevas asignaciones.',
+                action: 'Desvincular',
+              )) {
+                await model.unpairDriver();
+              }
+            },
+          ),
+        ),
+      ),
+    if (model.notifications case final notices?)
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Notificaciones'),
+                subtitle: const Text(
+                  'Mensajes de despacho, cambios del trabajo y revisión de tickets',
+                ),
+                value: notices.enabled,
+                onChanged: notices.working ? null : notices.setEnabled,
+              ),
+              Text(
+                notices.service.pushConfigured
+                    ? 'Push configurado. Requiere conexión, permiso del teléfono y registro con Dispatch.'
+                    : 'Avisos disponibles con la app activa. Push con la app cerrada: pendiente de configurar Firebase.',
+              ),
+              ErrorNotice(notices.error),
+              Wrap(
+                spacing: 10,
+                children: [
+                  OutlinedButton(
+                    onPressed: !notices.enabled || notices.working
+                        ? null
+                        : () async {
+                            try {
+                              await notices.test();
+                            } catch (_) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No se pudo mostrar el aviso. Revisa el permiso del teléfono.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                    child: const Text('Probar aviso'),
+                  ),
+                  if (notices.service.pushConfigured)
+                    OutlinedButton(
+                      onPressed: notices.enabled ? notices.register : null,
+                      child: const Text('Reintentar registro push'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -468,7 +593,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     const SizedBox(height: 20),
     const Text(
-      'STRATA Driver 1.0.0\nAndroid / iOS\nConexión HTTPS con la API de Dispatch',
+      'STRATA Driver 1.2.0\nAndroid / iOS\nConexión HTTPS con la API de Dispatch',
       style: TextStyle(color: StrataTheme.gray, fontSize: 12),
     ),
   ];

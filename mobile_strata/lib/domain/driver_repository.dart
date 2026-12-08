@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'models.dart';
 
 abstract interface class DriverRepository {
+  Future<Json?> driverBinding();
+  Future<void> pairDriver(String link);
+  Future<void> synchronizeAssignments();
+  Future<void> disconnectDriver();
   Future<List<DriverSession>> sessions();
   Future<DriverSession> connect(String link);
   Future<void> disconnect(String sessionId);

@@ -5,11 +5,20 @@ import 'package:flutter/foundation.dart';
 import '../../core/app_config.dart';
 import '../../domain/driver_repository.dart';
 import '../../domain/models.dart';
+import '../notifications/driver_notifications.dart';
 
 class DriverViewModel extends ChangeNotifier {
-  DriverViewModel(this.repository, this.device);
+  DriverViewModel(this.repository, this.device, {this.notifications}) {
+    notifications?.addListener(_notify);
+    notifications?.pullAssignments = repository.synchronizeAssignments;
+    notifications?.onAssignmentsReceived = () {
+      if (!_disposed) unawaited(refresh());
+    };
+  }
+  final DriverNotifications? notifications;
   final DriverRepository repository;
   final DeviceServices device;
+  Json? driver;
   List<DriverSession> sessions = [];
   List<AssignedJob> jobs = [];
   List<PendingOperation> pending = [];
@@ -35,6 +44,7 @@ class DriverViewModel extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    await notifications?.initialize();
     await refresh();
     initialized = true;
     _timer = Timer.periodic(
@@ -50,9 +60,17 @@ class DriverViewModel extends ChangeNotifier {
     error = null;
     _notify();
     try {
+      driver = await repository.driverBinding();
+      String? assignmentError;
+      try {
+        await repository.synchronizeAssignments();
+      } on AppFailure catch (e) {
+        assignmentError = e.message;
+      }
       sessions = await repository.sessions();
       final loaded = <AssignedJob>[];
       final failures = <String>[];
+      if (assignmentError != null) failures.add(assignmentError);
       for (final s in sessions) {
         try {
           loaded.add(await repository.load(s));
@@ -64,6 +82,7 @@ class DriverViewModel extends ChangeNotifier {
       selectedId ??= jobs.isEmpty ? null : jobs.first.sessionId;
       error = failures.isEmpty ? null : failures.join('\n');
       pending = await repository.pending();
+      await notifications?.observe(jobs);
     } catch (_) {
       error = 'No se pudieron leer los datos locales de forma segura. Reintenta sin desinstalar la aplicación.';
     } finally {
@@ -73,6 +92,7 @@ class DriverViewModel extends ChangeNotifier {
   }
 
   Future<bool> connect(String link) async {
+    if (link.contains('/dispatch-driver-connect/')) return pairDriver(link);
     if (busy) return false;
     busy = true;
     error = null;
@@ -86,6 +106,8 @@ class DriverViewModel extends ChangeNotifier {
         await repository.load(s),
       ];
       notice = 'Trabajo conectado.';
+      await notifications?.observe(jobs);
+      if (notifications != null) unawaited(notifications!.register());
       return true;
     } on AppFailure catch (e) {
       error = e.message;
@@ -95,6 +117,46 @@ class DriverViewModel extends ChangeNotifier {
       return false;
     } finally {
       busy = false;
+      _notify();
+    }
+  }
+
+  Future<bool> pairDriver(String link) async {
+    if (busy) return false;
+    busy = true;
+    error = null;
+    _notify();
+    var saved = false;
+    try {
+      await repository.pairDriver(link);
+      saved = true;
+    } on AppFailure catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'No se pudo vincular el conductor. Solicita un enlace nuevo si el anterior ya se utilizó.';
+    } finally {
+      driver = await repository.driverBinding();
+      busy = false;
+    }
+    if (driver != null) {
+      await notifications?.clearInbox();
+      await refresh();
+      if (notifications != null) unawaited(notifications!.register());
+    }
+    _notify();
+    return saved;
+  }
+
+  Future<void> unpairDriver() async {
+    try {
+      await repository.disconnectDriver();
+      await notifications?.clearInbox();
+      driver = null;
+      sessions = [];
+      jobs = [];
+      await refresh();
+    } on AppFailure catch (e) {
+      error = e.message;
       _notify();
     }
   }
@@ -144,7 +206,7 @@ class DriverViewModel extends ChangeNotifier {
       if (!quiet) {
         notice = sent > 0 ? '$sent envíos confirmados por el servidor.' : 'No hay nuevos envíos confirmados. Revisa la conexión y los pendientes.';
       }
-      if (sent > 0 && !busy) await refresh();
+      if (!busy) await refresh();
     } catch (_) {
       if (!quiet) {
         error = 'No se pudo sincronizar. Los pendientes se conservan.';
@@ -174,7 +236,17 @@ class DriverViewModel extends ChangeNotifier {
   Future<void> disconnect(String id) async {
     if (trackingSession == id) await stopTracking();
     try {
+      if ((await repository.pending()).any((p) => p.sessionId == id)) {
+        throw const AppFailure(
+          'Este trabajo tiene envíos pendientes. Sincronízalos o descártalos antes de desconectarlo.',
+        );
+      }
+      if (notifications?.enabled == true &&
+          notifications!.service.pushConfigured) {
+        await notifications!.unregister(session(id));
+      }
       await repository.disconnect(id);
+      await notifications?.forget(id);
       jobs.removeWhere((j) => j.sessionId == id);
       sessions = await repository.sessions();
       if (selectedId == id) selectedId = null;
@@ -228,6 +300,8 @@ class DriverViewModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    notifications?.removeListener(_notify);
+    notifications?.dispose();
     unawaited(_tracking?.cancel());
     super.dispose();
   }

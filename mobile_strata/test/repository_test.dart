@@ -38,6 +38,20 @@ class MemoryStore implements LocalStore {
 class FakeApi extends DriverApi {
   AppFailure? failure;
   final calls = <Json>[];
+  final driverCalls = <Json>[];
+  @override
+  Future<Json> driverCall(
+    Uri origin, {
+    required String path,
+    String? credential,
+    Json? body,
+  }) async {
+    driverCalls.add({'path': path, 'credential': credential, 'body': body});
+    if (body != null) calls.add({...body});
+    if (failure != null) throw failure!;
+    return {};
+  }
+
   @override
   Future<Json> call(JobLink link, {String path = '', Json? body}) async {
     if (body != null) calls.add({...body});

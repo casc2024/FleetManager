@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_config.dart';
@@ -16,6 +16,159 @@ class DriverRepositoryImpl implements DriverRepository {
   final LocalStore store;
   final Uuid uuid;
   Future<int>? _syncing;
+  Future<void>? _assignments;
+  @override
+  Future<Json?> driverBinding() => store.read('driver_binding', 'current');
+  @override
+  Future<void> pairDriver(String value) async {
+    if (await driverBinding() != null) {
+      throw const AppFailure(
+        'Desvincula el conductor actual antes de vincular otro.',
+      );
+    }
+    if ((await pending()).isNotEmpty) {
+      throw const AppFailure(
+        'Sincroniza los envíos pendientes antes de vincular el conductor.',
+      );
+    }
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !RegExp(r'^/dispatch-driver-connect/[a-f0-9]{64}$')
+            .hasMatch(uri.path)) {
+      throw const AppFailure(
+        'Pega el enlace HTTPS de vinculación del conductor generado en Dispatch.',
+      );
+    }
+    final origin = uri.replace(path: '');
+    final settings = await store.read('notification', 'settings') ?? {};
+    final installation = text(settings, 'installationId').isEmpty
+        ? uuid.v4()
+        : text(settings, 'installationId');
+    await store.write('notification', 'settings', {
+      ...settings,
+      'installationId': installation,
+    });
+    final binding = await api.driverCall(
+      origin,
+      path: '/pair',
+      body: {
+        'pairingToken': uri.pathSegments.last,
+        'installationId': installation,
+        'platform': defaultTargetPlatform == TargetPlatform.iOS
+            ? 'ios'
+            : 'android',
+      },
+    );
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(text(binding, 'deviceToken')) ||
+        text(binding, 'deviceId').isEmpty) {
+      throw const AppFailure('El servidor no devolvió una vinculación válida.');
+    }
+    // Explicit pairing replaces manual links only when no unsent records exist.
+    await store.write('driver_binding', 'current', {
+      ...binding,
+      'origin': origin.toString(),
+    });
+    for (final s in await sessions()) {
+      await store.delete('cache', s.id);
+      await store.delete('notification_snapshot', s.id);
+    }
+    await store.saveSessions([]);
+    await synchronizeAssignments();
+  }
+
+  @override
+  Future<void> synchronizeAssignments() => _assignments ??= _pullAssignments()
+      .whenComplete(() => _assignments = null);
+  Future<void> _pullAssignments() async {
+    final binding = await driverBinding();
+    if (binding == null) return;
+    final origin = Uri.parse(text(binding, 'origin'));
+    final sessionsNow = await sessions();
+    var after = 0;
+    while (true) {
+      final page = await api.driverCall(
+        origin,
+        path: '/jobs?after=$after',
+        credential: text(binding, 'deviceToken'),
+      );
+      if (text(page, 'deviceId') != text(binding, 'deviceId')) {
+        throw const AppFailure(
+          'La respuesta no corresponde al conductor vinculado.',
+        );
+      }
+      final rows = (page['jobs'] as List? ?? []).map(jsonObject).toList();
+      for (final row in rows) {
+        final id = number(row, 'id')?.toInt() ?? 0;
+        if (id <= after) {
+          throw const AppFailure('La lista de trabajos no es válida.');
+        }
+        after = id;
+        final link = JobLink.parse(
+          '$origin/dispatch-driver/${text(row, 'token')}',
+        );
+        final sessionId = sha256
+            .convert(utf8.encode('${link.origin}/${link.token}'))
+            .toString();
+        await store.write('assignment_index', id.toString(), {
+          'sessionId': sessionId,
+          'deviceId': binding['deviceId'],
+        });
+        if (!sessionsNow.any((s) => s.id == sessionId)) {
+          if (text(row, 'status') == 'Assigned') {
+            final eventId = text(row, 'eventId').isEmpty
+                ? 'assignment-job:$id'
+                : 'assignment:${row['eventId']}';
+            await store.write('assignment_discovery', eventId, {
+              'id': eventId,
+              'sessionId': sessionId,
+              'deviceId': binding['deviceId'],
+            });
+          }
+          sessionsNow.add(
+            DriverSession(
+              id: sessionId,
+              link: link,
+              label: 'Trabajo asignado #$id',
+            ),
+          );
+        }
+      }
+      await store.saveSessions(sessionsNow);
+      if (page['hasMore'] != true) break;
+      if (rows.isEmpty) {
+        throw const AppFailure('La paginación de trabajos no es válida.');
+      }
+    }
+  }
+
+  @override
+  Future<void> disconnectDriver() async {
+    if ((await pending()).isNotEmpty) {
+      throw const AppFailure(
+        'Sincroniza o resuelve los envíos pendientes antes de desvincular el conductor.',
+      );
+    }
+    final binding = await driverBinding();
+    if (binding == null) return;
+    await api.driverCall(
+      Uri.parse(text(binding, 'origin')),
+      path: '/revoke',
+      credential: text(binding, 'deviceToken'),
+      body: {},
+    );
+    for (final s in await sessions()) {
+      await store.delete('cache', s.id);
+      await store.delete('notification_snapshot', s.id);
+    }
+    await store.saveSessions([]);
+    await store.delete('driver_binding', 'current');
+  }
+
   @override
   Future<List<DriverSession>> sessions() => store.sessions();
   @override

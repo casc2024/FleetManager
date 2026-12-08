@@ -5,6 +5,7 @@
 build/
 coverage/
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/key.properties
 android/*.jks
@@ -16,5 +17,9 @@ ios/Flutter/flutter_export_environment.sh
 *.keystore
 .idea/
 *.log
+config/firebase.*.local.json
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+**/*service-account*.json
 # Widget Preview related
 .widget_preview/

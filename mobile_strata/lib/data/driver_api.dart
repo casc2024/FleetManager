@@ -11,14 +11,32 @@ class DriverApi {
     _client.connectionTimeout = const Duration(seconds: 15);
   }
   final HttpClient _client;
-  Future<Json> call(JobLink link, {String path = '', Json? body}) async {
+  Future<Json> call(JobLink link, {String path = '', Json? body}) =>
+      _request(link.endpoint(path), body: body);
+  Future<Json> driverCall(
+    Uri origin, {
+    required String path,
+    String? credential,
+    Json? body,
+  }) => _request(
+    origin.resolve('/api/dispatch/workspace/driver-device$path'),
+    body: body,
+    credential: credential,
+  );
+  Future<Json> _request(Uri uri, {Json? body, String? credential}) async {
     try {
       final request = await _client
-          .openUrl(body == null ? 'GET' : 'POST', link.endpoint(path))
+          .openUrl(body == null ? 'GET' : 'POST', uri)
           .timeout(const Duration(seconds: 20));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      if (credential != null) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $credential',
+        );
+      }
       if (body != null) {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
@@ -39,10 +57,14 @@ class DriverApi {
       try {
         result = jsonObject(jsonDecode(utf8.decode(bytes)));
       } on FormatException {
-        throw const AppFailure(
-          'El servidor no devolvió una respuesta válida.',
-          retryable: true,
-        );
+        if (response.statusCode >= 400) {
+          result = {};
+        } else {
+          throw const AppFailure(
+            'El servidor no devolvió una respuesta válida.',
+            retryable: true,
+          );
+        }
       }
       if (response.statusCode < 200 ||
           response.statusCode >= 300 ||
