@@ -1,19 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 abstract final class StrataTheme {
-  static const navy = Color(0xFF17333F);
+  static const navy = Color(0xFF1F4E79);
+  static const blue = Color(0xFF1F5C96);
+  static const paleBlue = Color(0xFFEAF3FB);
+  static const line = Color(0xFFC9DCEC);
   static const green = Color(0xFF087F70);
   static const gray = Color(0xFF65737B);
   static ThemeData get light => ThemeData(
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: green,
-      primary: green,
+      seedColor: blue,
+      primary: blue,
       secondary: navy,
       surface: Colors.white,
       error: const Color(0xFFAC2838),
     ),
-    scaffoldBackgroundColor: const Color(0xFFF5F8F9),
+    scaffoldBackgroundColor: paleBlue,
     appBarTheme: const AppBarTheme(
       backgroundColor: navy,
       foregroundColor: Colors.white,
@@ -24,25 +27,25 @@ abstract final class StrataTheme {
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDCE5E8)),
+        borderRadius: BorderRadius.circular(2),
+        borderSide: const BorderSide(color: line),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDCE5E8)),
+        borderRadius: BorderRadius.circular(2),
+        borderSide: const BorderSide(color: line),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
       ),
     ),
     cardTheme: const CardThemeData(
@@ -50,8 +53,8 @@ abstract final class StrataTheme {
       elevation: 0,
       margin: EdgeInsets.only(bottom: 14),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-        side: BorderSide(color: Color(0xFFDCE5E8)),
+        borderRadius: BorderRadius.all(Radius.circular(3)),
+        side: BorderSide(color: line),
       ),
     ),
   );

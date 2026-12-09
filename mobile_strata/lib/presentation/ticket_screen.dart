@@ -212,8 +212,8 @@ class _TicketScreenState extends State<TicketScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFB9CDD3)),
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(color: const Color(0xFFC9DCEC)),
                 ),
                 child: model.photo == null
                     ? const Column(

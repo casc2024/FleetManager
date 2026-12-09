@@ -154,7 +154,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   margin: const EdgeInsets.only(bottom: 18),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFF7DA),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                   child: Text(
                     '${model.pending.length} envíos locales pendientes · ${model.pending.where((p) => p.needsReview).length} requieren revisión',
@@ -294,7 +294,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Card(
         color: job.status == 'Assigned' ? const Color(0xFFFFFCF0) : null,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(3),
           onTap: () {
             model.select(job.sessionId);
             Navigator.push(

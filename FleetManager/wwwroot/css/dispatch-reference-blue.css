@@ -1,0 +1,153 @@
+/* Orders & Dispatch board: light-blue reference theme (draft; to be copied to wwwroot/css and linked after dispatch-cockpit-order.css in Views/Dispatch/Workspace.cshtml). */
+.dispatch-planner.dispatch-apex{--ref-bg:#c6e7f7;--ref-panel:#d9f0fb;--ref-line:#9ccde9;--ref-primary:#1f5c96;--ref-primary-ink:#153f6b;background:var(--ref-bg)}
+.dispatch-planner.dispatch-apex .dispatch-resource-panel{background:var(--ref-bg);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-day-heading{border-bottom-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-day-heading h2>span{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-day-heading time{background:#fff;border-color:var(--ref-line);color:var(--ref-primary-ink)}
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div+div strong{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-status-counts,.dispatch-planner.dispatch-apex .dispatch-availability-note{background:var(--ref-panel);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-resource-heading button{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-resource-tabs{background:var(--ref-panel)}
+.dispatch-planner.dispatch-apex .dispatch-resource-tabs button[aria-pressed=true]{color:var(--ref-primary-ink)}
+.dispatch-planner.dispatch-apex .dispatch-resource-search input{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-resource-panel .driver-tile.available{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-avatar,.dispatch-planner.dispatch-apex .available .dispatch-avatar{background:#e3f1fb;color:var(--ref-primary);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .driver-tile footer button.dispatch-assign{background:var(--ref-primary);border-color:var(--ref-primary);color:#fff}
+.dispatch-planner.dispatch-apex .driver-tile footer>small>span{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-planner-main{background:var(--ref-bg)}
+.dispatch-planner.dispatch-apex .dispatch-view-tabs,.dispatch-planner.dispatch-apex .dispatch-active-switch{background:var(--ref-panel);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-view-tabs button[aria-pressed=true],.dispatch-planner.dispatch-apex .dispatch-active-switch button[aria-pressed=true]{color:var(--ref-primary-ink)}
+.dispatch-planner.dispatch-apex .dispatch-board-command-row .dispatch-new-order{background:var(--ref-primary);border-color:var(--ref-primary);color:#fff}
+.dispatch-planner.dispatch-apex .dispatch-board-filters{border-bottom-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-board-filters>input{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-manifest{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-manifest>header{background:var(--ref-panel);border-bottom-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-manifest>header h2>span{background:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-manifest>footer{background:var(--ref-panel)}
+.dispatch-planner.dispatch-apex .dispatch-manifest>.table-wrap>table>thead th{background:var(--ref-panel);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-manifest-actions button:first-child{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-mini-avatar{background:#e3f1fb;color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-reference{color:var(--ref-primary-ink)}
+.dispatch-planner.dispatch-apex .dispatch-manifest-status.transit{background:#e3f1fb;border-color:var(--ref-line);color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-summary-metrics article{background:#fff;border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-metric-icon{background:var(--ref-panel);color:var(--ref-primary-ink);border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .dispatch-board-dates>button,.dispatch-planner.dispatch-apex .dispatch-board-command-row button,.dispatch-planner.dispatch-apex .dispatch-refresh{background:#fff;border-color:var(--ref-line)}
+
+/* === Header refinements (sidebar and header buttons kept visible) === */
+.tervox-cockpit .cockpit-period{display:flex;align-items:center;gap:5px;font-size:11px;color:#3a6b8b;white-space:nowrap;margin-right:4px}
+.tervox-cockpit .cockpit-period b{font-family:Consolas,monospace;font-weight:600;color:#1a4869}
+/* Daily Dispatch blue rounded icon badge */
+.dispatch-planner.dispatch-apex .dispatch-day-heading h2{display:flex;align-items:center;gap:8px}
+.dispatch-planner.dispatch-apex .dispatch-day-heading h2>span{display:inline-grid;place-items:center;width:26px;height:26px;margin:0;border-radius:7px;background:var(--ref-primary);color:#fff;font-size:13px}
+/* Solid blue active view/section tabs like the mockup */
+.dispatch-planner.dispatch-apex .dispatch-view-tabs button[aria-pressed=true]{background:var(--ref-primary);color:#fff;box-shadow:none}
+
+/* === SAP-style: squarer, flatter controls (reduce border-radius and soft shadows) === */
+.dispatch-planner.dispatch-apex button,
+.dispatch-planner.dispatch-apex input,
+.dispatch-planner.dispatch-apex select,
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div,
+.dispatch-planner.dispatch-apex .dispatch-status-counts,
+.dispatch-planner.dispatch-apex .dispatch-availability-note,
+.dispatch-planner.dispatch-apex .dispatch-resource-tabs,
+.dispatch-planner.dispatch-apex .dispatch-resource-search input,
+.dispatch-planner.dispatch-apex .driver-tile,
+.dispatch-planner.dispatch-apex .dispatch-avatar,
+.dispatch-planner.dispatch-apex .dispatch-mini-avatar,
+.dispatch-planner.dispatch-apex .dispatch-resource-status,
+.dispatch-planner.dispatch-apex .dispatch-view-tabs,
+.dispatch-planner.dispatch-apex .dispatch-active-switch,
+.dispatch-planner.dispatch-apex .dispatch-refresh,
+.dispatch-planner.dispatch-apex .dispatch-export,
+.dispatch-planner.dispatch-apex .dispatch-manifest,
+.dispatch-planner.dispatch-apex .dispatch-material,
+.dispatch-planner.dispatch-apex .dispatch-manifest-status,
+.dispatch-planner.dispatch-apex .dispatch-summary-metrics article,
+.dispatch-planner.dispatch-apex .dispatch-metric-icon,
+.dispatch-planner.dispatch-apex .dispatch-day-heading time,
+.dispatch-planner.dispatch-apex .dispatch-day-heading h2>span,
+.dispatch-planner.dispatch-apex .pagination button{border-radius:2px}
+/* Flatten tab/switch inner buttons too */
+.dispatch-planner.dispatch-apex .dispatch-resource-tabs button,
+.dispatch-planner.dispatch-apex .dispatch-view-tabs button,
+.dispatch-planner.dispatch-apex .dispatch-active-switch button{border-radius:1px}
+/* Remove soft shadows for a flat SAP surface */
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div,
+.dispatch-planner.dispatch-apex .driver-tile,
+.dispatch-planner.dispatch-apex .dispatch-manifest,
+.dispatch-planner.dispatch-apex .dispatch-summary-metrics article,
+.dispatch-planner.dispatch-apex .dispatch-view-tabs button[aria-pressed=true],
+.dispatch-planner.dispatch-apex .dispatch-resource-tabs button[aria-pressed=true],
+.dispatch-planner.dispatch-apex .dispatch-active-switch button[aria-pressed=true]{box-shadow:none}
+
+/* === Left resource panel: replace leftover amber accents with the blue theme === */
+.dispatch-planner.dispatch-apex .driver-tile footer>small>span{color:var(--ref-primary)}
+.dispatch-planner.dispatch-apex .dispatch-resource-status{background:#fff6e4;border-color:#f1dcae;color:#b4790f}
+.dispatch-planner.dispatch-apex .dispatch-resource-status.available{background:#e4f6ef;border-color:#bfe8d7;color:#0a8a66}
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div>small{color:#5a7694}
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div:first-child strong,
+.dispatch-planner.dispatch-apex .dispatch-status-kpis>div+div strong{color:var(--ref-primary-ink)}
+.dispatch-planner.dispatch-apex .driver-tile.available{border-color:var(--ref-line)}
+.dispatch-planner.dispatch-apex .available .dispatch-avatar{background:#e3f1fb;color:var(--ref-primary);border-color:var(--ref-line)}
+
+/* === Approval status badges: amber = pending, green = approved (match the Assigned pill) === */
+.tervox-cockpit .badge.pending{background:#fff0cc;border:1px solid #f0dca8;color:#856324}
+.tervox-cockpit .badge.approved{background:#e0f2e8;border:1px solid #cce6d6;color:#196445}
+
+/* === Jobs tab / expanded order card: match SAP square blue theme === */
+.tervox-cockpit .order-card{border-radius:2px;box-shadow:none;border-color:#c9dcec}
+.tervox-cockpit .order-card .card,.tervox-cockpit .job-panel{border-radius:2px;box-shadow:none}
+.tervox-cockpit .order-card .tabs{border-bottom-color:#c9dcec}
+.tervox-cockpit .order-card .tabs button{border-radius:2px}
+.tervox-cockpit .order-card .tabs button.active{background:#1f5c96;color:#fff}
+.tervox-cockpit .order-card .button,
+.tervox-cockpit .order-card button,
+.tervox-cockpit .order-card input,
+.tervox-cockpit .order-card select,
+.tervox-cockpit .order-card textarea,
+.tervox-cockpit .order-card .pagination button{border-radius:2px;box-shadow:none}
+.tervox-cockpit .order-card .primary{background:#1f5c96;border-color:#1f5c96}
+.tervox-cockpit .order-card th{background:#eef5fb;color:#4a6782}
+.tervox-cockpit .badge{border-radius:2px}
+
+/* === Loads tab inside order card: square SAP styling === */
+.tervox-cockpit .order-card .note{border-radius:2px;background:#e3f1fb;border:1px solid #c9dcec;color:#1f4d70;box-shadow:none}
+.tervox-cockpit .order-card .order-body .toolbar input[type=search],
+.tervox-cockpit .order-card .order-body .toolbar button{border-radius:2px}
+.tervox-cockpit .order-card .order-body .card{border-radius:2px;border-color:#c9dcec;background:#fff}
+.tervox-cockpit .order-card .order-body .pagination button{border-radius:2px}
+.tervox-cockpit .order-card .order-body .actions>span,
+.tervox-cockpit .order-card .order-body .actions>small,
+.tervox-cockpit .order-card .order-body .muted{border-radius:2px}
+.tervox-cockpit .order-card .order-body .actions>button.primary,
+.tervox-cockpit .order-card .order-body .actions>button:not(.primary){border-radius:2px}
+.tervox-cockpit .order-card .order-body .empty{background:#f7fbfe}
+
+/* === Metrics tab inside order card: square SAP cards === */
+.tervox-cockpit .order-card .order-metrics .summary-card,
+.tervox-cockpit .order-card .order-body section.card{border-radius:2px;border:1px solid #c9dcec;background:#fff;box-shadow:none}
+.tervox-cockpit .order-card .order-metrics .summary-card h4{color:#1a4869;border-bottom:1px solid #d9e7f2;padding-bottom:6px;margin-bottom:8px}
+.tervox-cockpit .order-card .order-metrics .metric-number{color:#153f6b}
+.tervox-cockpit .order-card .order-metrics progress{border-radius:1px;height:6px;accent-color:#1f5c96}
+.tervox-cockpit .order-card .order-body section.card h3{color:#1a4869;font-size:13px;border-bottom:1px solid #d9e7f2;padding-bottom:6px}
+.tervox-cockpit .order-card .order-body .card [data-gps-metrics] > div,
+.tervox-cockpit .order-card .order-body .card [data-gps-metrics] div{border-radius:2px}
+.tervox-cockpit .order-card .order-body .card table{border-radius:0}
+
+/* === Order Details tab inside order card: SAP grid cells === */
+.tervox-cockpit .order-card .detail-grid{gap:0;border:1px solid #c9dcec;border-radius:2px;background:#fff;overflow:hidden}
+.tervox-cockpit .order-card .detail-grid>div{border:0;border-right:1px solid #e1ebf3;border-bottom:1px solid #e1ebf3;padding:9px 12px;border-radius:0;background:#fff}
+.tervox-cockpit .order-card .detail-grid>div:nth-child(3n){border-right:0}
+.tervox-cockpit .order-card .detail-grid small{color:#4a6782;font-size:11px}
+.tervox-cockpit .order-card .detail-grid p{color:#153f6b}
+.tervox-cockpit .order-card .order-body h3{color:#1a4869;font-size:14px;margin:14px 0 8px}
+.tervox-cockpit .order-card .order-body .note{margin-top:12px}
+
+/* === Timeline tab inside order card: boxed SAP change-log blocks === */
+.tervox-cockpit .order-card .timeline-item{border:1px solid #c9dcec;border-left:3px solid #1f5c96;border-radius:2px;background:#fff;padding:0;margin:0 0 12px;overflow:hidden}
+.tervox-cockpit .order-card .timeline-item h4{background:#eef5fb;color:#1a4869;font-size:12px;margin:0;padding:9px 12px;border-bottom:1px solid #d9e7f2}
+.tervox-cockpit .order-card .timeline-item table{margin:0;border-radius:0}
+.tervox-cockpit .order-card .timeline-item th{background:#f5f9fc;color:#4a6782;font-size:11px}
+.tervox-cockpit .order-card .timeline-item td{font-size:12px;padding:7px 12px}
+.tervox-cockpit .order-card .timeline-item td .badge{border-radius:2px}
