@@ -133,6 +133,7 @@ public partial class DispatchWorkspaceRepository
         }
         else after["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);
         after["requestorUserId"]=before?["requestorUserId"]?.DeepClone()??(requestorUserId==null?null:JsonValue.Create(requestorUserId.Value));
+        if(plan!=null)await EnsureOrderPlanning(cn,tx,user,ip,ct);
         var sql=before==null?"""
           INSERT INTO dispatch.dispatch_order(project_id,pickup,delivery,material,pickup_time,scheduled_loads,rate_type,freight_rate,status,instructions,created_by,workspace_data)
           VALUES(@p,@pickup,@delivery,@material,@start,@loads,@unit,@rate,@status,@ins,@u,@data::jsonb) RETURNING id_order

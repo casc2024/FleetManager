@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
     <PackageReference Include="Npgsql" Version="8.0.5" />
+    <EmbeddedResource Include="Migrations/dispatch_order_planning.sql" LogicalName="FleetManager.Migrations.dispatch_order_planning.sql" />
   </ItemGroup>
 
   <!-- JCK Sand Pit quoter (served behind auth by CotizadorController, not from wwwroot) -->

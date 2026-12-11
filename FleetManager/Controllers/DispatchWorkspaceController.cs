@@ -19,9 +19,11 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     async Task<IActionResult> Run(Func<Task<object?>> action)
     {
         try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
+        catch(DispatchSchemaUpgradeRequiredException e){logger.LogWarning("Order planning upgrade unavailable. Reference {Reference}; cause {Cause}",HttpContext.TraceIdentifier,e.InnerException is PostgresException pg?pg.SqlState:e.GetType().Name);return StatusCode(503,new{mensaje=e.Message,reference=HttpContext.TraceIdentifier});}
         catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql, db/dispatch_driver_profiles.sql, db/dispatch_mobile_notifications.sql, db/dispatch_assignment_notifications.sql and finally db/dispatch_business_rules_v1.sql after db/dispatch_esquema.sql."});}
         catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
+        catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
