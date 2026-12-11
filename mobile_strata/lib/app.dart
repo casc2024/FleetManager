@@ -11,7 +11,7 @@ class StrataApp extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: model,
     builder: (context, _) => MaterialApp(
-      title: 'STRATA Driver',
+      title: 'TERVOX Driver',
       debugShowCheckedModeBanner: false,
       theme: StrataTheme.light,
       home: !model.initialized

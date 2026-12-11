@@ -154,6 +154,11 @@ public class DispatchController : Controller
         return View();
     }
 
+    // Full driver experience on the web (activation + jobs + tickets + timesheets + settings).
+    [AllowAnonymous]
+    [HttpGet("/driver")]
+    public IActionResult DriverApp() => View("DriverApp");
+
     [AllowAnonymous]
     [HttpGet("/api/d/{token}")]
     public async Task<IActionResult> DriverOrder(string token, CancellationToken ct)

@@ -31,13 +31,13 @@ class NativeDeviceServices implements DeviceServices {
       );
     } on PlatformException catch (e) {
       throw AppFailure(switch (e.code) {
-        'camera_access_denied' => 'Android no autorizó la cámara. Habilítala en los ajustes de STRATA Driver.',
-        'photo_access_denied' => 'Android no autorizó el acceso a la imagen seleccionada. Selecciónala de nuevo.',
-        'already_active' => 'Ya hay una selección de imagen abierta. Ciérrala antes de volver a intentarlo.',
+        'camera_access_denied' => 'Android did not allow camera access. Enable it in TERVOX Driver settings.',
+        'photo_access_denied' => 'Android did not allow access to the selected image. Select it again.',
+        'already_active' => 'An image picker is already open. Close it before trying again.',
         'no_available_camera' =>
-          'Android no encuentra una aplicación de cámara disponible.',
+          'Android cannot find an available camera app.',
         _ =>
-          'Android no pudo devolver la imagen (${e.code}). Vuelve a seleccionarla.',
+          'Android could not return the image (${e.code}). Select it again.',
       });
     }
     if (selected == null) return null;
@@ -57,13 +57,13 @@ class NativeDeviceServices implements DeviceServices {
     void Function(PickedTicketPhoto photo)? onImageLoaded,
   }) async {
     if (await selected.length() > AppConfig.maxPhotoBytes) {
-      throw const AppFailure('La imagen debe pesar como máximo 8 MB.');
+      throw const AppFailure('The image must be 8 MB or smaller.');
     }
     final bytes = await selected.readAsBytes();
     final mime = _mime(bytes);
     if (mime == null) {
       throw const AppFailure(
-        'Utiliza una imagen JPEG, PNG o WebP. Si es HEIC, toma una nueva foto.',
+        'Use a JPEG, PNG or WebP image. If it is HEIC, take a new photo.',
       );
     }
     // Return the preview to the screen before ML Kit initializes or processes.
@@ -91,12 +91,12 @@ class NativeDeviceServices implements DeviceServices {
       );
       raw = ordered.isEmpty ? recognized.text : ordered;
     } on TimeoutException {
-      ocrError = 'La foto está cargada, pero la lectura tardó demasiado. Puedes volver a seleccionarla o completar los datos manualmente.';
+      ocrError = 'The photo is loaded, but reading took too long. You can select it again or fill in the details manually.';
     } on PlatformException catch (e) {
       ocrError =
-          'La foto está cargada. Android no pudo leer el ticket (${e.code}); revisa la imagen y completa los datos.';
+          'The photo is loaded. Android could not read the ticket (${e.code}); check the image and fill in the details.';
     } catch (_) {
-      ocrError = 'La foto está cargada, pero no se pudo completar la lectura automática. Revisa la imagen y completa los datos.';
+      ocrError = 'The photo is loaded, but automatic reading could not be completed. Check the image and fill in the details.';
     } finally {
       // Cleanup failures must never discard a successfully selected photo.
       try {
@@ -133,7 +133,7 @@ class NativeDeviceServices implements DeviceServices {
 
   Future<void> _permission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw const AppFailure('Activa la ubicación del teléfono.');
+      throw const AppFailure('Turn on phone location.');
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -142,14 +142,14 @@ class NativeDeviceServices implements DeviceServices {
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
       throw const AppFailure(
-        'Autoriza la ubicación en los ajustes del teléfono para compartirla.',
+        'Allow location access in the phone settings to share it.',
       );
     }
   }
 
   DeviceFix _fix(Position p) {
     if (p.isMocked) {
-      throw const AppFailure('La ubicación simulada no se puede registrar.');
+      throw const AppFailure('Simulated location cannot be recorded.');
     }
     return DeviceFix(
       latitude: p.latitude,
@@ -184,8 +184,8 @@ class NativeDeviceServices implements DeviceServices {
         distanceFilter: 10,
         intervalDuration: const Duration(seconds: 15),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'STRATA Driver',
-          notificationText: 'Compartiendo ubicación del trabajo. Detén el GPS desde la aplicación.',
+          notificationTitle: 'TERVOX Driver',
+          notificationText: 'Sharing job location. Stop GPS from the app.',
           enableWakeLock: true,
         ),
       );

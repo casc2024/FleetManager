@@ -1,0 +1,478 @@
+/* TERVOX Driver — full driver experience on the web.
+   Mirrors the mobile app: device activation, jobs, ticket capture, history,
+   timesheets and settings. Reuses the same server API as the native app:
+   /api/dispatch/workspace/driver-device/*  and  /api/dispatch/workspace/mobile/{token}/*  */
+(function () {
+  "use strict";
+  var API = "/api/dispatch/workspace";
+  var LS = { install: "tervox.install", device: "tervox.device", jobs: "tervox.jobs" };
+
+  /* ---------- storage ---------- */
+  function read(key, fallback) {
+    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+  function installationId() {
+    var id = read(LS.install, null);
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) ||
+        "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+          var r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 0x3 | 0x8); return v.toString(16);
+        });
+      write(LS.install, id);
+    }
+    return id;
+  }
+  function device() { return read(LS.device, null); }
+  function jobStore() { return read(LS.jobs, {}); }
+
+  /* ---------- helpers ---------- */
+  var state = { view: "jobs", token: null, photo: null, busy: false };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function toast(msg, isError) {
+    var t = $("tvxToast"); t.textContent = msg; t.className = "tvx-toast show" + (isError ? " err" : "");
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.className = "tvx-toast"; }, 3200);
+  }
+  function num(v) { return v == null || v === "" ? null : Number(v); }
+  function tons(v) { return v == null ? "—" : Number(v).toFixed(3); }
+  function fmtDateTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso); if (isNaN(d)) return "—";
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso); if (isNaN(d)) return "—";
+    return d.toLocaleString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  function statusClass(s) {
+    return "tvx-badge st-" + String(s || "").toLowerCase().replace(/[^a-z]+/g, "-");
+  }
+
+  /* ---------- api ---------- */
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = { "Accept": "application/json" };
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (opts.auth) {
+      var dev = device();
+      if (!dev || !dev.deviceToken) return Promise.reject(new Error("This device is not activated."));
+      headers["Authorization"] = "Bearer " + dev.deviceToken;
+    }
+    return fetch(API + path, {
+      method: opts.method || "GET",
+      headers: headers,
+      cache: "no-store",
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      if (res.status === 401) {
+        if (opts.auth) { write(LS.device, null); render(); }
+        return res.json().catch(function () { return {}; }).then(function (j) {
+          throw new Error(j.mensaje || "Session expired. Activate this device again.");
+        });
+      }
+      return res.text().then(function (text) {
+        var data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
+        if (!res.ok) throw new Error((data && (data.mensaje || data.message)) || "Request failed.");
+        return data;
+      });
+    });
+  }
+
+  /* ---------- data sync ---------- */
+  function syncJobs() {
+    return api("/driver-device/jobs?after=0", { auth: true }).then(function (res) {
+      var list = (res && res.jobs) || [];
+      return Promise.all(list.map(function (j) {
+        return api("/mobile/" + encodeURIComponent(j.token)).then(function (full) {
+          return { token: j.token, listStatus: j.status, full: full };
+        }).catch(function () { return null; });
+      })).then(function (rows) {
+        var storeMap = jobStore();
+        rows.forEach(function (r) {
+          if (!r || !r.full) return;
+          storeMap[r.token] = {
+            token: r.token, job: r.full.job, order: r.full.order,
+            tickets: r.full.tickets || [], messages: r.full.messages || [], at: Date.now()
+          };
+        });
+        write(LS.jobs, storeMap);
+        return storeMap;
+      });
+    });
+  }
+  function loadJob(token) {
+    return api("/mobile/" + encodeURIComponent(token)).then(function (full) {
+      var storeMap = jobStore();
+      storeMap[token] = {
+        token: token, job: full.job, order: full.order,
+        tickets: full.tickets || [], messages: full.messages || [], at: Date.now()
+      };
+      write(LS.jobs, storeMap);
+      return storeMap[token];
+    });
+  }
+
+  /* ---------- activation view ---------- */
+  function renderActivation() {
+    var app = $("tvxApp");
+    app.innerHTML =
+      '<div class="tvx-activate">' +
+      '  <img class="tvx-logo-xl" src="/img/tervox-logo.png" alt="TERVOX">' +
+      '  <h1>TERVOX Driver</h1>' +
+      '  <p class="tvx-sub">Activate this device to see your dispatched jobs.</p>' +
+      '  <label class="tvx-label" for="tvxCode">Activation code</label>' +
+      '  <input id="tvxCode" class="tvx-code-in" inputmode="latin" autocomplete="one-time-code" ' +
+      '         maxlength="14" placeholder="XXXX-XXXX-XXXX" spellcheck="false">' +
+      '  <button id="tvxActivate" class="tvx-primary">Activate</button>' +
+      '  <p class="tvx-hint">Ask Dispatch for your activation code. It expires 15 minutes after it is issued and works once.</p>' +
+      '</div>';
+    var input = $("tvxCode");
+    input.addEventListener("input", function () {
+      var raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 12);
+      input.value = raw.replace(/(.{4})(?=.)/g, "$1-");
+    });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") activate(); });
+    $("tvxActivate").addEventListener("click", activate);
+  }
+  function activate() {
+    if (state.busy) return;
+    var code = ($("tvxCode").value || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+    if (code.length !== 12) { toast("Enter the 12-character activation code.", true); return; }
+    state.busy = true; $("tvxActivate").disabled = true;
+    api("/driver-device/pair", {
+      method: "POST",
+      body: { pairingToken: code, installationId: installationId(), platform: "web" }
+    }).then(function (res) {
+      write(LS.device, { deviceToken: res.deviceToken, driverName: res.driverName, driverId: res.driverId });
+      write(LS.jobs, {});
+      state.busy = false; state.view = "jobs";
+      toast("Device activated. Welcome, " + (res.driverName || "driver") + ".");
+      return refreshAndRender();
+    }).catch(function (e) {
+      state.busy = false; var b = $("tvxActivate"); if (b) b.disabled = false;
+      toast(e.message, true);
+    });
+  }
+
+  /* ---------- shell ---------- */
+  var TABS = [
+    { id: "jobs", label: "Jobs", icon: "📋" },
+    { id: "history", label: "History", icon: "🧾" },
+    { id: "timesheets", label: "Timesheets", icon: "⏱️" },
+    { id: "settings", label: "Settings", icon: "⚙️" }
+  ];
+  function renderShell(bodyHtml) {
+    var dev = device() || {};
+    var nav = TABS.map(function (t) {
+      return '<button class="tvx-nav-btn' + (state.view === t.id ? " active" : "") +
+        '" data-tab="' + t.id + '"><span class="tvx-nav-ico">' + t.icon + '</span>' + t.label + '</button>';
+    }).join("");
+    $("tvxApp").innerHTML =
+      '<header class="tvx-top">' +
+      '  <img class="tvx-logo" src="/img/tervox-logo.png" alt="TERVOX">' +
+      '  <div class="tvx-top-id"><strong>TERVOX Driver</strong><span>' + esc(dev.driverName || "") + '</span></div>' +
+      '  <button class="tvx-sync" id="tvxSync" title="Sync">⟳</button>' +
+      '</header>' +
+      '<main class="tvx-main" id="tvxMain">' + bodyHtml + '</main>' +
+      '<nav class="tvx-nav">' + nav + '</nav>';
+    Array.prototype.forEach.call(document.querySelectorAll(".tvx-nav-btn"), function (b) {
+      b.addEventListener("click", function () { state.view = b.getAttribute("data-tab"); state.token = null; render(); });
+    });
+    $("tvxSync").addEventListener("click", function () {
+      toast("Syncing…");
+      syncJobs().then(function () { toast("Up to date."); render(); }).catch(function (e) { toast(e.message, true); });
+    });
+  }
+
+  /* ---------- jobs ---------- */
+  function sortedJobs() {
+    var map = jobStore();
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return (b.job && b.job.id || 0) - (a.job && a.job.id || 0);
+    });
+  }
+  function jobCard(entry) {
+    var j = entry.job || {}, o = entry.order || {};
+    return '<button class="tvx-card" data-open="' + esc(entry.token) + '">' +
+      '<div class="tvx-card-top"><span class="tvx-order">Order ' + esc(o.orderNo || "—") + '</span>' +
+      '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
+      '<div class="tvx-route"><span>' + esc(o.pickup || "—") + '</span><span class="tvx-arrow">→</span><span>' + esc(o.delivery || "—") + '</span></div>' +
+      '<div class="tvx-card-meta">' + esc(o.material || "Material from Dispatch") +
+      ' · ' + (o.requestedLoads || 0) + ' load(s)' +
+      (o.scheduledStart ? ' · ' + esc(o.scheduledStart) : "") + '</div>' +
+      '</button>';
+  }
+  function renderJobs() {
+    var jobs = sortedActive();
+    var body = jobs.length
+      ? '<div class="tvx-list">' + jobs.map(jobCard).join("") + '</div>'
+      : '<div class="tvx-empty">No assigned jobs yet.<br>Pull sync after Dispatch sends you work.</div>';
+    renderShell('<h2 class="tvx-h2">Assigned jobs</h2>' + body);
+    bindOpeners();
+  }
+  function sortedActive() {
+    var active = { "Sent": 1, "Accepted": 1, "In progress": 1, "In Transit": 1, "Paused": 1 };
+    return sortedJobs().filter(function (e) { return e.job && active[e.job.status]; });
+  }
+  function bindOpeners() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-open]"), function (b) {
+      b.addEventListener("click", function () {
+        state.token = b.getAttribute("data-open"); state.view = "job"; state.photo = null;
+        toast("Loading job…");
+        loadJob(state.token).then(render).catch(function (e) { toast(e.message, true); render(); });
+      });
+    });
+  }
+
+  /* ---------- job detail ---------- */
+  function statusActions(status) {
+    var map = {
+      "Sent": [["Accepted", "Accept", "primary"], ["Declined", "Decline", "ghost"]],
+      "Accepted": [["In progress", "Start job", "primary"]],
+      "In progress": [["Paused", "Pause", "ghost"], ["Completed", "Complete job", "primary"]],
+      "Paused": [["In progress", "Resume", "primary"]]
+    };
+    return map[status] || [];
+  }
+  function renderJob() {
+    var entry = jobStore()[state.token];
+    if (!entry) { state.view = "jobs"; return renderJobs(); }
+    var j = entry.job || {}, o = entry.order || {}, tickets = entry.tickets || [];
+    var actions = statusActions(j.status).map(function (a) {
+      return '<button class="tvx-' + a[2] + '" data-status="' + a[0] + '">' + a[1] + '</button>';
+    }).join("");
+    var rows = [
+      ["Pickup", o.pickup], ["Delivery", o.delivery], ["Material", o.material || "From Dispatch"],
+      ["Scheduled", o.scheduledStart], ["Loads", (tickets.length) + " / " + (o.requestedLoads || 0)],
+      ["Truck", j.truck], ["Instructions", o.instructions]
+    ].filter(function (r) { return r[1]; }).map(function (r) {
+      return '<div class="tvx-row"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
+    }).join("");
+
+    var canCapture = j.status === "In progress";
+    var capture = canCapture ? captureCard() : "";
+
+    var ticketRows = tickets.length ? tickets.map(function (t) {
+      var thumb = t.hasPhoto
+        ? '<img class="tvx-thumb" src="' + API + '/mobile/' + encodeURIComponent(state.token) + '/photo/' + t.id + '" alt="ticket photo">'
+        : '<div class="tvx-thumb none">no photo</div>';
+      return '<div class="tvx-ticket">' + thumb +
+        '<div class="tvx-ticket-body"><b>Load ' + (t.loadNo || "—") + '</b>' +
+        '<span>#' + esc(t.ticketNumber || "—") + '</span>' +
+        '<span>' + tons(t.netTons) + ' net tons</span>' +
+        '<span class="' + statusClass(t.status) + '">' + esc(t.status || "") + '</span></div></div>';
+    }).join("") : '<div class="tvx-empty sm">No tickets captured yet.</div>';
+
+    var body =
+      '<button class="tvx-back" id="tvxBack">‹ Jobs</button>' +
+      '<div class="tvx-detail-head"><span class="tvx-order">Order ' + esc(o.orderNo || "—") + '</span>' +
+      '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
+      (actions ? '<div class="tvx-actions">' + actions + '</div>' : "") +
+      '<section class="tvx-panel">' + rows + '</section>' +
+      capture +
+      '<h3 class="tvx-h3">Tickets</h3>' + ticketRows +
+      messageCard(o, j);
+
+    renderShell(body);
+    wireJob(o, j);
+  }
+  function captureCard() {
+    return '<section class="tvx-panel tvx-capture">' +
+      '<h3 class="tvx-h3">Capture a ticket</h3>' +
+      '<input type="file" accept="image/*" capture="environment" id="tvxPhoto" class="tvx-file">' +
+      '<button type="button" class="tvx-ghost" id="tvxPhotoBtn">📷 Take ticket photo</button>' +
+      '<div id="tvxPreview" class="tvx-preview"></div>' +
+      '<label class="tvx-label">Ticket number</label>' +
+      '<input id="tvxTicketNo" class="tvx-in" maxlength="40" placeholder="e.g. 100245">' +
+      '<div class="tvx-grid2">' +
+      '  <div><label class="tvx-label">Gross (lb)</label><input id="tvxGross" class="tvx-in" inputmode="decimal"></div>' +
+      '  <div><label class="tvx-label">Tare (lb)</label><input id="tvxTare" class="tvx-in" inputmode="decimal"></div>' +
+      '</div>' +
+      '<div class="tvx-net" id="tvxNet">Net: —</div>' +
+      '<button type="button" class="tvx-primary" id="tvxSaveTicket">Submit ticket</button>' +
+      '</section>';
+  }
+  function messageCard(o, j) {
+    return '<section class="tvx-panel">' +
+      '<h3 class="tvx-h3">Message Dispatch</h3>' +
+      '<textarea id="tvxMsg" class="tvx-in" rows="2" maxlength="1000" placeholder="Send a note to Dispatch"></textarea>' +
+      '<button type="button" class="tvx-ghost" id="tvxSendMsg">Send message</button>' +
+      '</section>';
+  }
+  function wireJob(o, j) {
+    $("tvxBack").addEventListener("click", function () { state.view = "jobs"; state.token = null; state.photo = null; render(); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-status]"), function (b) {
+      b.addEventListener("click", function () { changeStatus(b.getAttribute("data-status")); });
+    });
+    var file = $("tvxPhoto"), btn = $("tvxPhotoBtn");
+    if (btn) btn.addEventListener("click", function () { file.click(); });
+    if (file) file.addEventListener("change", function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var dataUrl = reader.result;
+        var comma = dataUrl.indexOf(","); var base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        state.photo = { base64: base64, mime: f.type || "image/jpeg", dataUrl: dataUrl };
+        $("tvxPreview").innerHTML = '<img src="' + dataUrl + '" alt="ticket preview">';
+      };
+      reader.readAsDataURL(f);
+    });
+    function recalc() {
+      var g = num($("tvxGross").value), t = num($("tvxTare").value);
+      var el = $("tvxNet");
+      if (g != null && t != null && g > t) el.textContent = "Net: " + ((g - t) / 2000).toFixed(3) + " tons";
+      else el.textContent = "Net: —";
+    }
+    if ($("tvxGross")) { $("tvxGross").addEventListener("input", recalc); $("tvxTare").addEventListener("input", recalc); }
+    var save = $("tvxSaveTicket"); if (save) save.addEventListener("click", submitTicket);
+    var send = $("tvxSendMsg");
+    if (send) send.addEventListener("click", function () {
+      var body = ($("tvxMsg").value || "").trim(); if (!body) { toast("Type a message first.", true); return; }
+      send.disabled = true;
+      api("/mobile/" + encodeURIComponent(state.token) + "/message", {
+        method: "POST", body: { orderId: o.id, jobId: j.id, body: body, sendSms: false }
+      }).then(function () { toast("Message sent to Dispatch."); $("tvxMsg").value = ""; send.disabled = false; })
+        .catch(function (e) { toast(e.message, true); send.disabled = false; });
+    });
+  }
+  function changeStatus(status) {
+    if (state.busy) return; state.busy = true;
+    api("/mobile/" + encodeURIComponent(state.token) + "/status", { method: "POST", body: { status: status } })
+      .then(function () {
+        state.busy = false;
+        toast(status === "Declined" ? "Job declined." : "Job updated: " + status + ".");
+        return loadJob(state.token).then(function () {
+          if (status === "Declined" || status === "Completed") { state.view = "jobs"; state.token = null; }
+          render();
+        });
+      }).catch(function (e) { state.busy = false; toast(e.message, true); });
+  }
+  function submitTicket() {
+    if (state.busy) return;
+    var ticketNumber = ($("tvxTicketNo").value || "").trim();
+    var g = num($("tvxGross").value), t = num($("tvxTare").value);
+    if (!ticketNumber) { toast("Enter the ticket number.", true); return; }
+    if (!state.photo) { toast("A ticket photo is required.", true); return; }
+    if (g == null || t == null) { toast("Enter gross and tare weight.", true); return; }
+    if (g <= t) { toast("Gross must exceed tare.", true); return; }
+    var netTons = (g - t) / 2000;
+    if (netTons <= 0 || netTons > 250) { toast("Net tons must be between 0 and 250.", true); return; }
+    state.busy = true; $("tvxSaveTicket").disabled = true;
+    api("/mobile/" + encodeURIComponent(state.token) + "/ticket", {
+      method: "POST",
+      body: {
+        jobId: (jobStore()[state.token].job || {}).id,
+        ticketNumber: ticketNumber, grossLb: g, tareLb: t, netTons: netTons,
+        photoBase64: state.photo.base64, photoMime: state.photo.mime,
+        extraction: { reviewed: true, locationSource: "manual" },
+        clientSubmissionId: (crypto.randomUUID && crypto.randomUUID()) || null
+      }
+    }).then(function () {
+      state.busy = false; state.photo = null;
+      toast("Ticket submitted. Dispatch will review it.");
+      return loadJob(state.token).then(render);
+    }).catch(function (e) {
+      state.busy = false; var b = $("tvxSaveTicket"); if (b) b.disabled = false; toast(e.message, true);
+    });
+  }
+
+  /* ---------- history ---------- */
+  function renderHistory() {
+    var all = [];
+    sortedJobs().forEach(function (e) {
+      (e.tickets || []).forEach(function (t) {
+        all.push({ t: t, order: (e.order || {}).orderNo, token: e.token });
+      });
+    });
+    all.sort(function (a, b) { return (b.t.id || 0) - (a.t.id || 0); });
+    var body = all.length ? '<div class="tvx-list">' + all.map(function (r) {
+      var t = r.t;
+      var thumb = t.hasPhoto
+        ? '<img class="tvx-thumb" src="' + API + '/mobile/' + encodeURIComponent(r.token) + '/photo/' + t.id + '" alt="ticket photo">'
+        : '<div class="tvx-thumb none">no photo</div>';
+      return '<div class="tvx-ticket">' + thumb +
+        '<div class="tvx-ticket-body"><b>Order ' + esc(r.order || "—") + '</b>' +
+        '<span>Ticket #' + esc(t.ticketNumber || "—") + ' · Load ' + (t.loadNo || "—") + '</span>' +
+        '<span>' + tons(t.netTons) + ' net tons</span>' +
+        '<span class="tvx-muted">' + fmtDateTime(t.createdAt) + '</span></div></div>';
+    }).join("") + '</div>' : '<div class="tvx-empty">No tickets yet.</div>';
+    renderShell('<h2 class="tvx-h2">Ticket history</h2>' +
+      '<p class="tvx-sub sm">Each ticket shows its order number and the photo you uploaded.</p>' + body);
+  }
+
+  /* ---------- timesheets ---------- */
+  function workedHours(j) {
+    if (!j || !j.startAt) return null;
+    var start = new Date(j.startAt); if (isNaN(start)) return null;
+    var end = j.endAt ? new Date(j.endAt) : new Date();
+    var mins = (end - start) / 60000 - (Number(j.pauseMinutes) || 0);
+    return Math.max(0, mins) / 60;
+  }
+  function renderTimesheets() {
+    var rows = sortedJobs().filter(function (e) { return e.job && e.job.startAt; });
+    var totalH = 0;
+    var body = rows.length ? '<div class="tvx-list">' + rows.map(function (e) {
+      var j = e.job, o = e.order || {};
+      var h = workedHours(j); if (h != null) totalH += h;
+      return '<div class="tvx-ts">' +
+        '<div class="tvx-ts-top"><b>Order ' + esc(o.orderNo || "—") + '</b>' +
+        '<span class="' + statusClass(j.status) + '">' + esc(j.status) + '</span></div>' +
+        '<div class="tvx-ts-grid">' +
+        '<div><span>Start</span>' + fmtTime(j.startAt) + '</div>' +
+        '<div><span>End</span>' + (j.endAt ? fmtTime(j.endAt) : (j.status === "In progress" ? "in progress" : "—")) + '</div>' +
+        '<div><span>Break</span>' + (Math.round(Number(j.pauseMinutes) || 0)) + ' min</div>' +
+        '<div><span>Worked</span>' + (h == null ? "—" : h.toFixed(2) + " h") + '</div>' +
+        '</div></div>';
+    }).join("") + '</div>' : '<div class="tvx-empty">No time recorded yet.<br>Start a job to begin a timesheet.</div>';
+    renderShell('<h2 class="tvx-h2">Timesheets</h2>' +
+      (rows.length ? '<div class="tvx-total">Total worked: <b>' + totalH.toFixed(2) + ' h</b></div>' : "") + body);
+  }
+
+  /* ---------- settings ---------- */
+  function renderSettings() {
+    var dev = device() || {};
+    var body =
+      '<section class="tvx-panel">' +
+      '<div class="tvx-row"><span>Driver</span><b>' + esc(dev.driverName || "—") + '</b></div>' +
+      '<div class="tvx-row"><span>Server</span><b>' + esc(location.host) + '</b></div>' +
+      '<div class="tvx-row"><span>Active jobs</span><b>' + sortedActive().length + '</b></div>' +
+      '</section>' +
+      '<button class="tvx-primary" id="tvxSyncNow">Sync now</button>' +
+      '<button class="tvx-danger" id="tvxUnlink">Unlink this device</button>' +
+      '<p class="tvx-hint">Unlinking signs this device out. You will need a new activation code from Dispatch to link again.</p>';
+    renderShell('<h2 class="tvx-h2">Settings</h2>' + body);
+    $("tvxSyncNow").addEventListener("click", function () {
+      toast("Syncing…"); syncJobs().then(function () { toast("Up to date."); render(); }).catch(function (e) { toast(e.message, true); });
+    });
+    $("tvxUnlink").addEventListener("click", function () {
+      if (!confirm("Unlink this device from " + (dev.driverName || "this driver") + "?")) return;
+      api("/driver-device/revoke", { method: "POST", auth: true }).catch(function () {})
+        .then(function () { write(LS.device, null); write(LS.jobs, {}); state.view = "jobs"; toast("Device unlinked."); render(); });
+    });
+  }
+
+  /* ---------- router ---------- */
+  function render() {
+    if (!device()) return renderActivation();
+    switch (state.view) {
+      case "job": return renderJob();
+      case "history": return renderHistory();
+      case "timesheets": return renderTimesheets();
+      case "settings": return renderSettings();
+      default: return renderJobs();
+    }
+  }
+  function refreshAndRender() {
+    return syncJobs().then(render).catch(function (e) { toast(e.message, true); render(); });
+  }
+
+  /* ---------- boot ---------- */
+  if (device()) { render(); refreshAndRender(); } else { renderActivation(); }
+})();

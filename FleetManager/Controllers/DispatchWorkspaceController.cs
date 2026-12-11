@@ -19,11 +19,14 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     async Task<IActionResult> Run(Func<Task<object?>> action)
     {
         try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
-        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql and db/dispatch_driver_profiles.sql after db/dispatch_esquema.sql."});}
+        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql, db/dispatch_driver_profiles.sql, db/dispatch_mobile_notifications.sql, db/dispatch_assignment_notifications.sql and finally db/dispatch_business_rules_v1.sql after db/dispatch_esquema.sql."});}
         catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
+    [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("drivers/{driver:long}/pairing")] public Task<IActionResult> PairDriver(long driver,CancellationToken ct)=>Run(async()=>await repo.CreateDriverPairing(driver,U(),ct));
     [HttpGet("notifications")] public Task<IActionResult> Notifications(CancellationToken ct)=>Run(async()=>await repo.WebNotifications(U(),User.Usuario()?.IsAdmin==true,ct));
     [HttpPost("notifications/{id:long}/read")] public Task<IActionResult> ReadNotification(long id,CancellationToken ct)=>Run(async()=>await repo.ReadWebNotification(id,U(),User.Usuario()?.IsAdmin==true,ct));
@@ -96,7 +99,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         return File(file.Value.Bytes,"application/octet-stream",file.Value.Name);
     }
     [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
-    [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct,User.Usuario()?.Name,User.Usuario()?.IdUser));
     [HttpPost("job/{order:long}")]public Task<IActionResult> Job(long order,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(order,req,U(),HttpContext.Ip(),ct));
     [HttpPost("review")]public Task<IActionResult> Review([FromBody]WorkspaceReview req,CancellationToken ct)=>Run(async()=>await repo.Review(req,U(),HttpContext.Ip(),ct));
     [HttpPost("ticket/{id:long}/review")]public Task<IActionResult> CorrectTicket(long id,[FromBody]WorkspaceTicketReview req,CancellationToken ct)=>Run(async()=>await repo.CorrectTicket(id,req,U(),HttpContext.Ip(),ct));

@@ -44,7 +44,7 @@ public sealed class DispatchPushWorker(IConfiguration config, ILogger<DispatchPu
           JOIN dispatch.driver r ON r.id_driver=d.id_driver AND r.is_active
           JOIN dispatch.job j ON j.id_job=e.id_job AND j.id_driver=e.id_driver
           JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
-          WHERE j.data->>'status'='Assigned' AND o.status<>'Cancelled'
+          WHERE j.data->>'status'='Sent' AND e.revision=COALESCE((j.data->>'releaseVersion')::integer,0) AND o.status<>'Cancelled'
           ON CONFLICT DO NOTHING
           """,cn,tx))await seed.ExecuteNonQueryAsync(ct);
         long eventId,job;Guid device;string target;
@@ -56,7 +56,7 @@ public sealed class DispatchPushWorker(IConfiguration config, ILogger<DispatchPu
           JOIN dispatch.job j ON j.id_job=e.id_job AND j.id_driver=e.id_driver
           JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
           WHERE q.delivered_at IS NULL AND q.next_attempt_at<=now() AND d.revoked_at IS NULL
-            AND d.registration_token IS NOT NULL AND j.data->>'status'='Assigned' AND o.status<>'Cancelled'
+            AND d.registration_token IS NOT NULL AND j.data->>'status'='Sent' AND e.revision=COALESCE((j.data->>'releaseVersion')::integer,0) AND o.status<>'Cancelled'
           ORDER BY q.next_attempt_at,q.id_event FOR UPDATE OF q,d SKIP LOCKED LIMIT 1
           """,cn,tx))
         await using(var rd=await select.ExecuteReaderAsync(ct))
@@ -96,7 +96,7 @@ public sealed class DispatchPushWorker(IConfiguration config, ILogger<DispatchPu
             SELECT s.id_subscription,s.id_job,s.last_change_id,s.registration_token,s.session_id
             FROM dispatch.mobile_push_subscription s JOIN dispatch.job j ON j.id_job=s.id_job
             WHERE NOT s.disabled AND s.next_attempt_at<=now() AND s.updated_at>now()-interval '30 days'
-              AND j.token IS NOT NULL
+              AND j.token IS NOT NULL AND j.data->>'status' NOT IN ('Unassigned','Assigned','Declined','Cancelled')
             ORDER BY s.next_attempt_at,s.id_subscription FOR UPDATE OF s SKIP LOCKED LIMIT 1
             """,cn,tx))
         await using (var rd = await cmd.ExecuteReaderAsync(ct))

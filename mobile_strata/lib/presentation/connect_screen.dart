@@ -25,7 +25,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     animation: widget.model,
     builder: (context, _) => Scaffold(
       appBar: widget.canClose
-          ? AppBar(title: const Text('Conectar trabajo'))
+          ? AppBar(title: const Text('Connect job'))
           : null,
       body: SafeArea(
         child: Center(
@@ -37,13 +37,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Image.asset(
-                    'assets/strata-logo.png',
+                    'assets/tervox-logo.webp',
                     height: 78,
                     fit: BoxFit.contain,
                   ),
                   const SizedBox(height: 24),
                   const Text(
-                    'STRATA Driver',
+                    'TERVOX Driver',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 30,
@@ -53,7 +53,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Tus trabajos y tickets, conectados con despacho.',
+                    'Your jobs and tickets, connected to dispatch.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 16, color: StrataTheme.gray),
                   ),
@@ -68,14 +68,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     enabled: !widget.model.busy,
                     decoration: const InputDecoration(
                       labelText:
-                          'Enlace de vinculación del conductor o del trabajo',
-                      hintText: 'https://tu-servidor/dispatch-driver/...',
+                          'Driver or job link',
+                      hintText: 'https://your-server/dispatch-driver/...',
                       prefixIcon: Icon(Icons.link),
                     ),
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Para recibir nuevas asignaciones automáticamente, pega el enlace de vinculación de tu conductor generado en Dispatch. Los enlaces individuales abren un solo trabajo.',
+                    'To receive new assignments automatically, paste the driver link generated in Dispatch. Single-job links open one job only.',
                     style: TextStyle(fontSize: 13, color: StrataTheme.gray),
                   ),
                   const SizedBox(height: 24),
@@ -98,12 +98,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           )
                         : const Icon(Icons.arrow_forward),
                     label: Text(
-                      widget.model.busy ? 'Conectando…' : 'Conectar trabajo',
+                      widget.model.busy ? 'Connecting…' : 'Connect job',
                     ),
                   ),
                   const SizedBox(height: 24),
                   const Text(
-                    'Conexión segura • Datos pendientes cifrados',
+                    'Secure connection • Pending data encrypted',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: StrataTheme.gray),
                   ),

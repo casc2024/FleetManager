@@ -96,7 +96,7 @@ abstract final class TicketParser {
           caseSensitive: false,
         ).hasMatch(tail)) {
           warnings.add(
-            'Verifica la conversión de peso métrico a toneladas US.',
+            'Verify the metric weight conversion to US tons.',
           );
           continue;
         }
@@ -135,7 +135,7 @@ abstract final class TicketParser {
       if (calculated <= 0 ||
           calculated > 250 ||
           (tons != null && (tons - calculated).abs() > .02)) {
-        warnings.add('Los pesos no coinciden. Revisa bruto, tara y neto.');
+        warnings.add('Weights do not match. Check gross, tare and net.');
         grossLb = tareLb = null;
       } else {
         tons = calculated;

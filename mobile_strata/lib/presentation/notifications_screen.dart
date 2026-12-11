@@ -15,11 +15,11 @@ class NotificationsScreen extends StatelessWidget {
       animation: notices,
       builder: (context, _) => Scaffold(
         appBar: AppBar(
-          title: const Text('Notificaciones'),
+          title: const Text('Notifications'),
           actions: [
             TextButton(
               onPressed: notices.unread == 0 ? null : notices.readAll,
-              child: const Text('Marcar leídas'),
+              child: const Text('Mark read'),
             ),
           ],
         ),
@@ -61,7 +61,7 @@ class NotificationsScreen extends StatelessWidget {
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Este trabajo ya no está conectado.'),
+                            content: Text('This job is no longer connected.'),
                           ),
                         );
                       }

@@ -70,11 +70,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     animation: model,
     builder: (context, _) => Scaffold(
       appBar: AppBar(
-        title: const Text('STRATA Driver'),
+        title: Container(
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Image.asset('assets/tervox-logo.webp', height: 26),
+        ),
         actions: [
           if (model.notifications != null)
             IconButton(
-              tooltip: 'Notificaciones',
+              tooltip: 'Notifications',
               icon: Badge(
                 isLabelVisible: model.notifications!.unread > 0,
                 label: Text('${model.notifications!.unread}'),
@@ -88,7 +92,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
             ),
           IconButton(
-            tooltip: 'Sincronizar',
+            tooltip: 'Sync',
             onPressed: model.syncing ? null : () => model.synchronize(),
             icon: model.syncing
                 ? const SizedBox(
@@ -126,11 +130,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Identifica al conductor una sola vez en Settings',
+                          'Identify the driver once in Settings',
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const Text(
-                          'Después de activar el conductor, las solicitudes de Dispatch aparecerán aquí en estado Pendiente.',
+                          'After activating the driver, Dispatch requests will appear here as Pending.',
                         ),
                         TextButton(
                           onPressed: () => setState(() => _index = 3),
@@ -157,7 +161,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(2),
                   ),
                   child: Text(
-                    '${model.pending.length} envíos locales pendientes · ${model.pending.where((p) => p.needsReview).length} requieren revisión',
+                    '${model.pending.length} local pending submissions · ${model.pending.where((p) => p.needsReview).length} need review',
                   ),
                 ),
               ...switch (_index) {
@@ -196,7 +200,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final notices = model.notifications;
     if (notices == null) return [];
     final unread = notices.items.where(
-      (n) => n['read'] != true && n['title'] == 'Nuevo trabajo asignado',
+      (n) => n['read'] != true && n['title'] == 'New job assigned',
     );
     if (unread.isEmpty) return [];
     final item = unread.first;
@@ -211,7 +215,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Nuevo trabajo asignado',
+                  'New job assigned',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                 ),
                 Text(text(item, 'body')),
@@ -241,11 +245,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           );
                         }
                       },
-                      child: const Text('Ver trabajo'),
+                      child: const Text('View job'),
                     ),
                     TextButton(
                       onPressed: () => notices.markRead(text(item, 'id')),
-                      child: const Text('Cerrar aviso'),
+                      child: const Text('Dismiss'),
                     ),
                   ],
                 ),
@@ -260,8 +264,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   List<AssignedJob> get _orderedJobs {
     final result = [...model.jobs];
     result.sort((a, b) {
-      final priority = (a.status == 'Assigned' ? 0 : 1).compareTo(
-        b.status == 'Assigned' ? 0 : 1,
+      final priority = (a.status == 'Sent' ? 0 : 1).compareTo(
+        b.status == 'Sent' ? 0 : 1,
       );
       return priority != 0 ? priority : b.id.compareTo(a.id);
     });
@@ -271,9 +275,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _acceptRequest(AssignedJob job) async {
     if (await confirmAction(
       context,
-      'Aceptar solicitud',
-      '¿Aceptar el trabajo ${job.orderNumber} de Dispatch?',
-      action: 'Aceptar',
+      'Accept request',
+      'Accept job ${job.orderNumber} from Dispatch?',
+      action: 'Accept',
     )) {
       await model.transition(job);
     }
@@ -282,17 +286,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   List<Widget> _jobs() => [
     const SectionTitle('Jobs'),
     const Text(
-      'Las solicitudes de Dispatch aparecen automáticamente. Revisa y acepta los trabajos pendientes.',
+      'Dispatch requests appear automatically. Review and accept pending jobs.',
       style: TextStyle(color: StrataTheme.gray),
     ),
     const SizedBox(height: 18),
     if (model.jobs.isEmpty)
       const Text(
-        'No hay solicitudes pendientes. Las nuevas asignaciones aparecerán aquí.',
+        'No pending requests. New assignments will appear here.',
       ),
     for (final job in _orderedJobs)
       Card(
-        color: job.status == 'Assigned' ? const Color(0xFFFFFCF0) : null,
+        color: job.status == 'Sent' ? const Color(0xFFFFFCF0) : null,
         child: InkWell(
           borderRadius: BorderRadius.circular(3),
           onTap: () {
@@ -321,15 +325,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       ),
                     ),
                     Text(
-                      job.status == 'Assigned'
-                          ? 'Pendiente'
+                      job.status == 'Sent'
+                          ? 'Pending'
                           : displayStatus(job.status),
                       style: TextStyle(
                         fontSize: 12,
-                        color: job.status == 'Assigned'
+                        color: job.status == 'Sent'
                             ? const Color(0xFF966000)
                             : StrataTheme.gray,
-                        fontWeight: job.status == 'Assigned'
+                        fontWeight: job.status == 'Sent'
                             ? FontWeight.bold
                             : FontWeight.normal,
                       ),
@@ -351,18 +355,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '${text(job.order, 'material')} · ${text(job.job, 'truck', 'Camión pendiente')}',
+                  '${text(job.order, 'material')} · ${text(job.job, 'truck', 'Truck pending')}',
                 ),
-                if (job.status == 'Assigned') ...[
+                if (job.status == 'Sent') ...[
                   const SizedBox(height: 12),
-                  const Text('Solicitud pendiente de tu aceptación.'),
+                  const Text('Request pending your acceptance.'),
                   const SizedBox(height: 8),
                   FilledButton.icon(
                     onPressed: model.busy || job.cached
                         ? null
                         : () => _acceptRequest(job),
                     icon: const Icon(Icons.check),
-                    label: const Text('Aceptar solicitud'),
+                    label: const Text('Accept request'),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -377,8 +381,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     Expanded(
                       child: Text(
                         job.cached
-                            ? 'Copia local · ${displayTime(job.fetchedAt.toIso8601String())}'
-                            : 'Datos confirmados por Dispatch',
+                            ? 'Local copy · ${displayTime(job.fetchedAt.toIso8601String())}'
+                            : 'Data confirmed by Dispatch',
                         style: const TextStyle(
                           fontSize: 12,
                           color: StrataTheme.gray,
@@ -409,17 +413,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       const SectionTitle('History'),
       if (queued.isNotEmpty)
         const Text(
-          'Tickets guardados en este teléfono',
+          'Tickets saved on this phone',
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
       for (final op in queued) _pendingTile(op),
       const SizedBox(height: 12),
       const Text(
-        'Tickets confirmados por Dispatch',
+        'Tickets confirmed by Dispatch',
         style: TextStyle(fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 12),
-      if (tickets.isEmpty) const Text('Todavía no hay tickets confirmados.'),
+      if (tickets.isEmpty) const Text('No confirmed tickets yet.'),
       for (final entry in tickets)
         Card(
           child: Padding(
@@ -440,7 +444,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${entry.job.title}\n${displayTime(entry.ticket['createdAt'])}',
+                  'Order ${entry.job.orderNumber}\n${entry.job.title}\n${displayTime(entry.ticket['createdAt'])}',
                   style: const TextStyle(color: StrataTheme.gray, fontSize: 12),
                 ),
                 if (entry.ticket['hasPhoto'] == true)
@@ -448,15 +452,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     onPressed: () =>
                         _photo(entry.job, (entry.ticket['id'] as num).toInt()),
                     icon: const Icon(Icons.image_outlined),
-                    label: const Text('Ver imagen original'),
+                    label: const Text('View original image'),
                   ),
               ],
             ),
           ),
         ),
       if (gps.isNotEmpty) ...[
-        const SectionTitle('GPS pendiente'),
-        Text('${gps.length} puntos conservados hasta confirmar su recepción.'),
+        const SectionTitle('Pending GPS'),
+        Text('${gps.length} points kept until receipt is confirmed.'),
         for (final op in gps.where((p) => p.needsReview).take(10))
           _pendingTile(op),
       ],
@@ -477,7 +481,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 6),
           Text(
-            op.needsReview ? 'Requiere revisión' : 'Esperando sincronización',
+            op.needsReview ? 'Needs review' : 'Waiting for sync',
             style: TextStyle(
               color: op.needsReview ? Colors.red.shade700 : StrataTheme.gray,
             ),
@@ -502,14 +506,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 onPressed: () async {
                   if (await confirmAction(
                     context,
-                    '¿Descartar envío local?',
-                    'No se enviará este registro. Esta acción elimina su copia pendiente de este teléfono.',
-                    action: 'Descartar',
+                    'Discard local submission?',
+                    'This record will not be sent. This removes its pending copy from this phone.',
+                    action: 'Discard',
                   )) {
                     await model.discard(op.id);
                   }
                 },
-                child: const Text('Descartar'),
+                child: const Text('Discard'),
               ),
             ],
           ),
@@ -520,7 +524,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   List<Widget> _timesheets() => [
     const SectionTitle('Timesheets'),
     const Text(
-      'Horas registradas por el servidor al iniciar y completar el trabajo. Las correcciones se gestionan con despacho.',
+      'Hours recorded by the server when starting and completing the job. Corrections are handled by dispatch.',
       style: TextStyle(color: StrataTheme.gray),
     ),
     const SizedBox(height: 18),
@@ -540,20 +544,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 14),
               DetailLine(
-                'Inicio (hora de este teléfono)',
+                'Start (phone local time)',
                 displayTime(job.job['startAt']),
               ),
               DetailLine(
-                'Fin (hora de este teléfono)',
+                'End (phone local time)',
                 displayTime(job.job['endAt']),
               ),
               DetailLine(
-                'Descanso registrado',
+                'Break recorded',
                 '${number(job.job, 'breakMinutes')?.toStringAsFixed(0) ?? '0'} min',
               ),
               DetailLine(
-                'Horas netas',
-                number(job.job, 'hours')?.toStringAsFixed(2) ?? 'Sin registrar',
+                'Net hours',
+                number(job.job, 'hours')?.toStringAsFixed(2) ?? 'Not recorded',
               ),
             ],
           ),
@@ -566,19 +570,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Card(
         child: ListTile(
           title: Text(
-            'Conductor vinculado: ${text(model.driver!, 'driverName')}',
+            'Linked driver: ${text(model.driver!, 'driverName')}',
           ),
           subtitle: Text(
-            'Servidor: ${Uri.tryParse(text(model.driver!, "origin"))?.host ?? "Sin servidor"}\n${model.driverVerified ? "Identidad confirmada por Dispatch" : "Vinculación sin verificar. Actualiza con conexión."}',
+            'Servidor: ${Uri.tryParse(text(model.driver!, "origin"))?.host ?? "No server"}\n${model.driverVerified ? "Identity confirmed by Dispatch" : "Link not verified. Refresh with a connection."}',
           ),
           trailing: IconButton(
-            tooltip: 'Desvincular conductor',
+            tooltip: 'Unlink driver',
             icon: const Icon(Icons.link_off),
             onPressed: () async {
               if (await confirmAction(
                 context,
-                '¿Desvincular conductor?',
-                'Este teléfono dejará de recibir sus nuevas asignaciones.',
+                'Unlink driver?',
+                'This phone will stop receiving new assignments.',
                 action: 'Desvincular',
               )) {
                 await model.unpairDriver();
@@ -596,17 +600,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Notificaciones'),
+                title: const Text('Notifications'),
                 subtitle: const Text(
-                  'Mensajes de despacho, cambios del trabajo y revisión de tickets',
+                  'Dispatch messages, job changes and ticket reviews',
                 ),
                 value: notices.enabled,
                 onChanged: notices.working ? null : notices.setEnabled,
               ),
               Text(
                 notices.service.pushConfigured
-                    ? 'Push configurado. Requiere conexión, permiso del teléfono y registro con Dispatch.'
-                    : 'Avisos disponibles con la app activa. Push con la app cerrada: pendiente de configurar Firebase.',
+                    ? 'Push configured. Requires connection, phone permission and registration with Dispatch.'
+                    : 'Notices available while the app is open. Push with the app closed: Firebase setup pending.',
               ),
               ErrorNotice(notices.error),
               Wrap(
@@ -623,14 +627,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
-                                      'No se pudo mostrar el aviso. Revisa el permiso del teléfono.',
+                                      'The notice could not be shown. Check the phone permission.',
                                     ),
                                   ),
                                 );
                               }
                             }
                           },
-                    child: const Text('Probar aviso'),
+                    child: const Text('Test notice'),
                   ),
                   if (notices.service.pushConfigured)
                     OutlinedButton(
@@ -650,12 +654,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Conexión con Dispatch',
+              'Connection to Dispatch',
               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
             ),
             const SizedBox(height: 10),
             const Text(
-              'La identificación del conductor se realiza una sola vez. Cada nueva orden llega automáticamente a Jobs como Pendiente.',
+              'Driver identification is done once. Each new order arrives automatically in Jobs as Pending.',
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -665,8 +669,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               icon: const Icon(Icons.add_link),
               label: Text(
                 model.driver == null
-                    ? 'Identificar conductor'
-                    : 'Conductor identificado',
+                    ? 'Identify driver'
+                    : 'Driver identified',
               ),
             ),
           ],
@@ -679,13 +683,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           title: Text(session.label),
           subtitle: Text(session.link.origin.host),
           trailing: IconButton(
-            tooltip: 'Desconectar trabajo',
+            tooltip: 'Disconnect job',
             icon: const Icon(Icons.link_off),
             onPressed: () async {
               if (await confirmAction(
                 context,
-                '¿Desconectar trabajo?',
-                'Los envíos pendientes deben resolverse antes de desconectar.',
+                'Disconnect job?',
+                'Pending submissions must be resolved before disconnecting.',
                 action: 'Desconectar',
               )) {
                 await model.disconnect(session.id);
@@ -694,15 +698,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         ),
       ),
-    const SectionTitle('Sincronización y privacidad'),
+    const SectionTitle('Sync and privacy'),
     const Text(
-      'Los tickets y puntos pendientes se cifran antes de guardarse localmente. Se eliminan de la cola solo cuando el servidor confirma su recepción.',
+      'Pending tickets and points are encrypted before being saved locally. They are removed from the queue only when the server confirms receipt.',
     ),
     const SizedBox(height: 12),
     OutlinedButton.icon(
       onPressed: model.syncing ? null : () => model.synchronize(),
       icon: const Icon(Icons.sync),
-      label: const Text('Sincronizar ahora'),
+      label: const Text('Sync now'),
     ),
     if (model.trackingSession != null)
       OutlinedButton.icon(
@@ -712,7 +716,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     const SizedBox(height: 20),
     const Text(
-      'STRATA Driver 1.2.1\nAndroid / iOS\nConexión HTTPS con la API de Dispatch',
+      'TERVOX Driver 1.2.1\nAndroid / iOS\nHTTPS connection to the Dispatch API',
       style: TextStyle(color: StrataTheme.gray, fontSize: 12),
     ),
   ];
@@ -729,7 +733,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               if (snapshot.hasError) {
                 return const Center(
                   child: Text(
-                    'No se pudo descargar la imagen. Verifica tu conexión.',
+                    'The image could not be downloaded. Check your connection.',
                   ),
                 );
               }

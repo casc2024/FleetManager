@@ -39,15 +39,16 @@ class JobDetailsScreen extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(title: const Text('Trabajo')),
           body: const Center(
-            child: Text('Actualiza los trabajos para continuar.'),
+            child: Text('Refresh jobs to continue.'),
           ),
         );
       }
       final job = matches.first;
       final action = {
-        'Assigned': 'Aceptar trabajo',
-        'Accepted': 'Iniciar trabajo',
-        'In progress': 'Completar trabajo',
+        'Sent': 'Accept job',
+        'Accepted': 'Start job',
+        'In progress': 'Complete job',
+        'Paused': 'Resume job',
       }[job.status];
       return Scaffold(
         appBar: AppBar(title: Text(job.orderNumber)),
@@ -60,11 +61,17 @@ class JobDetailsScreen extends StatelessWidget {
               Text(job.title, style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 10),
               Text(displayStatus(job.status)),
+              Text(
+                'Requested: ${number(job.job, 'requestedQuantity') ?? number(job.job, 'requestedLoads') ?? 0} ${text(job.job, 'orderUnit', 'load')}',
+              ),
+              Text(
+                'Planned loads: ${number(job.job, 'plannedLoads') ?? number(job.job, 'requestedLoads') ?? 0}',
+              ),
               if (job.cached)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Text(
-                    'Datos sin conexión del ${displayTime(job.fetchedAt.toIso8601String())}',
+                    'Offline data from ${displayTime(job.fetchedAt.toIso8601String())}',
                   ),
                 ),
               if (action != null)
@@ -75,13 +82,36 @@ class JobDetailsScreen extends StatelessWidget {
                           if (await confirmAction(
                             context,
                             action,
-                            'El servidor registrará la hora de esta acción. Se requiere conexión.',
+                            'The server will record the time of this action. A connection is required.',
                             action: action,
                           )) {
                             await model.transition(job);
                           }
                         },
                   child: Text(action),
+                ),
+              if (job.status == 'Sent')
+                TextButton(
+                  onPressed: model.busy || job.cached
+                      ? null
+                      : () async {
+                          if (await confirmAction(
+                            context,
+                            'Decline job',
+                            'Decline this dispatch request?',
+                            action: 'Decline',
+                          )) {
+                            await model.transition(job, target: 'Declined');
+                          }
+                        },
+                  child: const Text('Decline Job'),
+                ),
+              if (job.status == 'In progress')
+                OutlinedButton(
+                  onPressed: model.busy || job.cached
+                      ? null
+                      : () => model.transition(job, target: 'Paused'),
+                  child: const Text('Pause Job'),
                 ),
               const SizedBox(height: 12),
               if (job.canCapture)
@@ -93,11 +123,11 @@ class JobDetailsScreen extends StatelessWidget {
               const SectionTitle('Summary'),
               DetailLine('Customer', text(job.order, 'customer')),
               DetailLine('Driver', job.driver),
-              DetailLine('Equipment', text(job.job, 'truck', 'Pendiente')),
+              DetailLine('Equipment', text(job.job, 'truck', 'Pending')),
               DetailLine('Material', text(job.order, 'material')),
-              DetailLine('Fecha de servicio', text(job.order, 'serviceDate')),
+              DetailLine('Service date', text(job.order, 'serviceDate')),
               DetailLine(
-                'Hora programada (US Central)',
+                'Scheduled time (US Central)',
                 text(
                   job.job,
                   'scheduledStart',
@@ -126,11 +156,11 @@ class JobDetailsScreen extends StatelessWidget {
                   'Notas para el chofer',
                   text(job.order, 'driverNotes'),
                 ),
-              const SectionTitle('Compartir ubicación'),
+              const SectionTitle('Share location'),
               Text(
                 model.trackingSession == job.sessionId
-                    ? 'GPS activo. ${model.lastFix == null ? 'Esperando una ubicación.' : 'Último punto: ${displayTime(model.lastFix!.toIso8601String())}'}'
-                    : 'El GPS se inicia únicamente cuando lo solicitas.',
+                    ? 'GPS active. ${model.lastFix == null ? 'Waiting for a location.' : 'Last point: ${displayTime(model.lastFix!.toIso8601String())}'}'
+                    : 'GPS starts only when you request it.',
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -153,8 +183,8 @@ class JobDetailsScreen extends StatelessWidget {
                         }
                         if (await confirmAction(
                           context,
-                          'Compartir ubicación del trabajo',
-                          'Se guardarán puntos GPS y se enviarán a Dispatch. Puedes detenerlo aquí. Los permisos y el ahorro de batería pueden interrumpir el seguimiento.',
+                          'Share job location',
+                          'GPS points will be saved and sent to Dispatch. You can stop it here. Permissions and battery saving can interrupt tracking.',
                           action: 'Iniciar GPS',
                         )) {
                           await model.startTracking(job);
@@ -190,7 +220,7 @@ class JobDetailsScreen extends StatelessWidget {
                   final message = await showDialog<String>(
                     context: context,
                     builder: (c) => AlertDialog(
-                      title: const Text('Mensaje a despacho'),
+                      title: const Text('Message to dispatch'),
                       content: TextField(
                         controller: controller,
                         maxLength: 1600,
@@ -199,7 +229,7 @@ class JobDetailsScreen extends StatelessWidget {
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(c),
-                          child: const Text('Cancelar'),
+                          child: const Text('Cancel'),
                         ),
                         FilledButton(
                           onPressed: () => Navigator.pop(c, controller.text),
@@ -224,7 +254,7 @@ class JobDetailsScreen extends StatelessWidget {
                   }
                 },
                 icon: const Icon(Icons.message_outlined),
-                label: const Text('Enviar mensaje'),
+                label: const Text('Send message'),
               ),
               const SizedBox(height: 28),
             ],

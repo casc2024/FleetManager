@@ -16,6 +16,15 @@ import 'package:strata_driver/presentation/ticket_screen.dart';
 import 'repository_test.dart' show MemoryStore, FakeApi;
 import 'view_model_test.dart' show FakeDevice;
 
+class StartedJobApi extends FakeApi {
+  @override
+  Future<Json> call(JobLink link, {String path = '', Json? body}) async {
+    final data = await super.call(link, path: path, body: body);
+    (data['job'] as Json)['status'] = 'In progress';
+    return data;
+  }
+}
+
 class PendingPhotoDevice extends FakeDevice {
   final selected = Completer<PickedTicketPhoto?>();
   @override
@@ -34,7 +43,7 @@ void main() {
     testWidgets(
       'Real navigation preserves ${camera ? 'camera' : 'gallery'} capture across resume and route rebuild',
       (tester) async {
-        final api = FakeApi(), device = PendingPhotoDevice();
+        final api = StartedJobApi(), device = PendingPhotoDevice();
         final repository = DriverRepositoryImpl(api, MemoryStore());
         await repository.connect(
           'https://dispatch.example.com/dispatch-driver/1234567890abcdef1234567890abcdef',
@@ -133,7 +142,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final api = FakeApi();
+    final api = StartedJobApi();
     final repository = DriverRepositoryImpl(api, MemoryStore());
     await repository.connect(
       'https://dispatch.example.com/dispatch-driver/1234567890abcdef1234567890abcdef',

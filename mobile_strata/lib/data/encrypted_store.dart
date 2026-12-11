@@ -52,7 +52,7 @@ class EncryptedStore implements LocalStore {
       if (count > 0) {
         await db.close();
         throw const AppFailure(
-          'No se encuentra la clave local. No se han borrado los datos pendientes.',
+          'The local key was not found. Pending data was not deleted.',
         );
       }
       storedKey = base64Encode(

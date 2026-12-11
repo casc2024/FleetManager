@@ -6,11 +6,11 @@ namespace FleetManager.Models;
 
 public static class DispatchOrderForm
 {
-    public static readonly string[] JobFields=["customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"];
+    public static readonly string[] JobFields=["customerRateCard","vendorRateCard","vendorRatePending","driverRatePending","running","etaEnabled"];
     public static readonly string[] PlanningFields=["projectQuantity","pickupOnsiteMinutes","deliveryOnsiteMinutes","routeTimeMinutes","distanceMiles","cycleTimeMinutes","truckTimeHours"];
-    public static readonly string[] Fields=["orderQuantity","haulMode","geofenceDelaySeconds","useProjectRates","projectCode","department","phaseName","phaseCode","projectMaterial","projectUnit","dispatchNumber","orderPo","orderZone","externalId","chargeToAccount","projectNotes","orderMaterials",..PlanningFields,..JobFields];
-    public static readonly string[] NumericFields=["orderQuantity","geofenceDelaySeconds",..PlanningFields];
-    public static readonly string[] BooleanFields=["useProjectRates","vendorRatePending","driverRatePending"];
+    public static readonly string[] Fields=["requestorUserId","orderQuantity","haulMode","geofenceDelaySeconds","useProjectRates","projectCode","department","phaseName","phaseCode","projectMaterial","projectUnit","dispatchNumber","orderPo","orderZone","externalId","chargeToAccount","projectNotes","orderMaterials",..PlanningFields,..JobFields,..DispatchTruckPlan.Fields];
+    public static readonly string[] NumericFields=["requestorUserId","orderQuantity","geofenceDelaySeconds",..PlanningFields,..DispatchTruckPlan.Numeric];
+    public static readonly string[] BooleanFields=["useProjectRates","vendorRatePending","driverRatePending","running","etaEnabled"];
     public static int DefaultDelay(string? text)=>int.TryParse(text,NumberStyles.Integer,CultureInfo.InvariantCulture,out var n)&&n is >=0 and <=86400?n:300;
 
     public static string? Validate(JsonObject data)

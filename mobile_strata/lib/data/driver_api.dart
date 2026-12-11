@@ -48,7 +48,7 @@ class DriverApi {
       await for (final chunk in response.timeout(const Duration(seconds: 35))) {
         if (bytes.length + chunk.length > 16 * 1024 * 1024) {
           throw const AppFailure(
-            'La respuesta del servidor supera el tamaño permitido.',
+            'The server response exceeds the allowed size.',
           );
         }
         bytes.addAll(chunk);
@@ -61,7 +61,7 @@ class DriverApi {
           result = {};
         } else {
           throw const AppFailure(
-            'El servidor no devolvió una respuesta válida.',
+            'The server did not return a valid response.',
             retryable: true,
           );
         }
@@ -72,12 +72,12 @@ class DriverApi {
         final status = response.statusCode;
         final message = status == 404 || status == 401 || status == 403
             ? credential != null
-                  ? 'La vinculación del teléfono no es válida en este servidor. Comprueba el dominio y vuelve a vincular tu conductor desde Dispatch.'
-                  : 'El enlace de este trabajo ya no está disponible. Contacta a despacho.'
+                  ? 'The phone link is not valid on this server. Check the domain and link your driver again from Dispatch.'
+                  : 'This job link is no longer available. Contact dispatch.'
             : text(
                 result,
                 'mensaje',
-                'No se pudo completar la solicitud ($status).',
+                'The request could not be completed ($status).',
               );
         throw AppFailure(
           message,
@@ -90,21 +90,21 @@ class DriverApi {
       rethrow;
     } on TimeoutException {
       throw const AppFailure(
-        'El servidor no respondió. Los pendientes siguen guardados.',
+        'The server did not respond. Pending items are still saved.',
         retryable: true,
       );
     } on HandshakeException {
       throw const AppFailure(
-        'No se pudo verificar la conexión segura del servidor.',
+        'The secure server connection could not be verified.',
       );
     } on SocketException {
       throw const AppFailure(
-        'Sin conexión. Los pendientes siguen guardados.',
+        'No connection. Pending items are still saved.',
         retryable: true,
       );
     } on HttpException {
       throw const AppFailure(
-        'Se interrumpió la conexión. Reintenta la sincronización.',
+        'The connection was interrupted. Retry sync.',
         retryable: true,
       );
     }
@@ -126,12 +126,12 @@ class DriverApi {
             'image/png',
             'image/webp',
           ].contains(response.headers.contentType?.mimeType)) {
-        throw const AppFailure('La imagen original no está disponible.');
+        throw const AppFailure('The original image is not available.');
       }
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 35))) {
         if (bytes.length + chunk.length > AppConfig.maxPhotoBytes) {
-          throw const AppFailure('La imagen supera 8 MB.');
+          throw const AppFailure('The image exceeds 8 MB.');
         }
         bytes.addAll(chunk);
       }
@@ -140,7 +140,7 @@ class DriverApi {
       rethrow;
     } catch (_) {
       throw const AppFailure(
-        'No se pudo descargar la imagen. Verifica tu conexión.',
+        'The image could not be downloaded. Check your connection.',
         retryable: true,
       );
     }

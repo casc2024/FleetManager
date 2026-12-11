@@ -44,8 +44,8 @@ class TicketViewModel extends ChangeNotifier {
       if (_disposed || sequence != _sequence) return;
       if (result == null) {
         notice = camera
-            ? 'No se confirmó una foto. Después de tomarla, pulsa ✓ o «Usar foto» en la cámara.'
-            : 'No se confirmó una imagen. Selecciónala y pulsa «Listo» o «Done» cuando Android lo solicite.';
+            ? 'No photo was confirmed. After taking it, tap ✓ or “Use photo” in the camera.'
+            : 'No image was confirmed. Select it and tap “Done” when Android asks.';
         return;
       }
       photo = result;
@@ -54,7 +54,7 @@ class TicketViewModel extends ChangeNotifier {
     } on AppFailure catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'No se pudo leer la imagen. Revisa los permisos de cámara y fotografías.';
+      error = 'The image could not be read. Check camera and photo permissions.';
     } finally {
       if (!_disposed && sequence == _sequence) {
         busy = false;
@@ -89,7 +89,7 @@ class TicketViewModel extends ChangeNotifier {
     } on AppFailure catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'No se pudo obtener la ubicación. Puedes guardar el ticket sin coordenadas.';
+      error = 'The location could not be obtained. You can save the ticket without coordinates.';
     } finally {
       busy = false;
       _notify();
@@ -99,7 +99,6 @@ class TicketViewModel extends ChangeNotifier {
   Future<bool> save({
     required String ticketNumber,
     required String tons,
-    String? material,
     String? date,
     String? time,
     String gross = '',
@@ -112,9 +111,9 @@ class TicketViewModel extends ChangeNotifier {
         g = gross.trim().isEmpty ? null : double.tryParse(gross),
         t = tare.trim().isEmpty ? null : double.tryParse(tare);
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ./_\-]{0,39}$').hasMatch(value)) {
-      error = 'Ingresa un número de ticket válido de hasta 40 caracteres.';
+      error = 'Enter a valid ticket number up to 40 characters.';
     } else if (net == null || !net.isFinite || net <= 0 || net > 250) {
-      error = 'Ingresa de 0.001 a 250 toneladas US. Utiliza punto decimal.';
+      error = 'Enter 0.001 to 250 US tons. Use a decimal point.';
     } else if (gross.isNotEmpty || tare.isNotEmpty) {
       if (g == null ||
           t == null ||
@@ -123,16 +122,16 @@ class TicketViewModel extends ChangeNotifier {
           t < 0 ||
           g <= t ||
           g > 500000) {
-        error = 'Ingresa bruto y tara válidos en libras, o deja ambos vacíos.';
+        error = 'Enter valid gross and tare in pounds, or leave both empty.';
       } else if (((g - t) / 2000 - net).abs() > .002) {
-        error = 'El neto debe coincidir con (bruto − tara) / 2,000.';
+        error = 'Net must match (gross − tare) / 2,000.';
       }
     }
     if (error == null && photo == null) {
-      error = 'Agrega la foto original del ticket.';
+      error = 'Add the original ticket photo.';
     }
     if (error == null && !verified) {
-      error = 'Confirma que verificaste la información con la imagen.';
+      error = 'Confirm that you verified the information against the image.';
     }
     if (error != null) {
       _notify();
@@ -153,7 +152,6 @@ class TicketViewModel extends ChangeNotifier {
           'ocrText': photo!.ocrText,
           'ticketDate': _optional(date),
           'ticketTime': _optional(time),
-          'material': _optional(material),
           'confidence': null,
           'reviewed': true,
           'latitude': location?.latitude,
@@ -167,7 +165,7 @@ class TicketViewModel extends ChangeNotifier {
       error = e.message;
       return false;
     } catch (_) {
-      error = 'No se pudo guardar el ticket de forma segura. Conserva la imagen y reintenta.';
+      error = 'The ticket could not be saved securely. Keep the image and retry.';
       return false;
     } finally {
       saving = false;

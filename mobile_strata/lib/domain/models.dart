@@ -31,7 +31,7 @@ class JobLink {
             (allowLocalHttp && local && uri.scheme == 'http')) ||
         !RegExp(r'^/dispatch-driver/[a-fA-F0-9]{32,64}$').hasMatch(uri.path)) {
       throw const AppFailure(
-        'Pega el enlace HTTPS del trabajo enviado por despacho.',
+        'Paste the HTTPS job link sent by dispatch.',
       );
     }
     return JobLink(
@@ -90,7 +90,7 @@ class AssignedJob {
   String get driver => text(job, 'driverName');
   String get orderNumber => text(order, 'orderNo');
   bool get canCapture =>
-      !['Cancelled', 'Unassigned'].contains(status) &&
+      ['In progress', 'In Transit', 'Completed'].contains(status) &&
       text(order, 'status') != 'Cancelled';
   Json toJson() => {
     'sessionId': sessionId,

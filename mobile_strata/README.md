@@ -31,7 +31,16 @@ corrección manual.
 
 MVVM, Repository e inyección de dependencias por constructor. Las pantallas no acceden directamente a PostgreSQL. La API C# existente valida y persiste en el esquema **dispatch**. La aplicación no contiene credenciales de base de datos y no crea usuarios ni roles en el esquema de seguridad.
 
-El acceso inicial usa el enlace privado de **un trabajo**, generado por Dispatch (`https://servidor/dispatch-driver/{token}`). Se pueden conectar varios enlaces. Esto conserva el mecanismo actual del sistema; no constituye un inicio de sesión de cuenta de conductor ni un listado automático de todos sus trabajos. No compartir los enlaces.
+El conductor se identifica una vez en Settings mediante el código de activación
+privado generado por Dispatch, o mediante teléfono y código SMS cuando el servidor
+tenga ese servicio configurado. Después recibe únicamente sus trabajos liberados
+con **SEND**. Asignar o editar internamente no envía la solicitud. Se conservan
+los enlaces individuales para trabajos autorizados ya liberados. No compartir
+códigos ni enlaces privados.
+
+La versión **1.3.0+7** incorpora Sent → Accepted/Declined, Start, Pause/Resume y
+Complete. La foto se registra después de iniciar el trabajo; sus datos se revisan
+manualmente antes de enviar. Ver [reglas y despliegue](../docs/TERVOX_BUSINESS_RULES_DEPLOYMENT.md).
 
 En el dispositivo, SQLite guarda registros cifrados con AES-256-GCM; la clave y los enlaces se guardan en Keychain/almacenamiento seguro de Android. Las solicitudes usan HTTPS, validación normal de certificados y no siguen redirecciones. No se registran tokens en consola. El OCR se realiza en el teléfono y sus propuestas deben verificarse con la imagen.
 

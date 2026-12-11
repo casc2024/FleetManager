@@ -54,7 +54,7 @@ class DriverNotifications extends ChangeNotifier {
       );
       if (enabled) unawaited(register());
     } catch (_) {
-      error = 'No se pudieron iniciar los avisos del teléfono. Puedes reintentarlo desde Settings.';
+      error = 'Phone notifications could not be started. You can retry from Settings.';
     }
     _notify();
   }
@@ -72,7 +72,7 @@ class DriverNotifications extends ChangeNotifier {
     _notify();
     try {
       if (value && !await service.requestPermission()) {
-        error = 'Permiso de notificaciones no concedido. Habilítalo en los ajustes del teléfono.';
+        error = 'Notification permission not granted. Enable it in the phone settings.';
         return;
       }
       enabled = value;
@@ -98,7 +98,7 @@ class DriverNotifications extends ChangeNotifier {
         }
       }
     } catch (_) {
-      error = 'No se pudo actualizar la configuración de avisos. Reintenta con conexión.';
+      error = 'Notification settings could not be updated. Retry with a connection.';
     } finally {
       working = false;
       _notify();
@@ -111,14 +111,14 @@ class DriverNotifications extends ChangeNotifier {
     try {
       final token = await service.token();
       if (token == null) {
-        error = 'Esperando el registro del teléfono para recibir push. Reintenta con conexión.';
+        error = 'Waiting for phone registration to receive push. Retry with a connection.';
         _notify();
         return;
       }
       final binding = await store.read('driver_binding', 'current');
       if (binding == null) {
         throw const AppFailure(
-          'Vincula tu conductor con el enlace de Dispatch para recibir nuevas asignaciones.',
+          'Link your driver with the Dispatch link to receive new assignments.',
         );
       }
       await api.driverCall(
@@ -133,7 +133,7 @@ class DriverNotifications extends ChangeNotifier {
       error = e.message;
       _notify();
     } catch (_) {
-      error = 'Push pendiente de registro con Dispatch. Reintenta la conexión desde Settings.';
+      error = 'Push registration with Dispatch is pending. Retry the connection from Settings.';
       _notify();
     } finally {
       _registering = false;
@@ -153,7 +153,7 @@ class DriverNotifications extends ChangeNotifier {
   Future<void> _serialize(Future<void> Function() action) {
     final next = _queue.then((_) => action());
     _queue = next.catchError((Object _) {
-      error = 'No se pudo guardar una notificación.';
+      error = 'A notification could not be saved.';
       _notify();
     });
     return _queue;
@@ -170,7 +170,7 @@ class DriverNotifications extends ChangeNotifier {
         await pullAssignments?.call();
       } catch (_) {
         error =
-            'Hay una asignación nueva. Actualiza con conexión para cargarla.';
+            'There is a new assignment. Refresh with a connection to load it.';
         _notify();
       }
       final index = await store.read('assignment_index', text(data, 'jobId'));
@@ -185,8 +185,8 @@ class DriverNotifications extends ChangeNotifier {
         () => _add(
           text(data, 'eventId'),
           sessionId,
-          'Nuevo trabajo asignado',
-          'Dispatch te asignó un nuevo trabajo. Actualiza para revisarlo.',
+          'New job assigned',
+          'Dispatch assigned you a new job. Refresh to review it.',
           show: data['opened'] != true,
         ),
       );
@@ -206,8 +206,8 @@ class DriverNotifications extends ChangeNotifier {
       await _add(
         id,
         session,
-        'Novedad de Dispatch',
-        'Abre el trabajo para consultar los cambios.',
+        'Dispatch update',
+        'Open the job to review the changes.',
         show: enabled && data['opened'] != true,
       );
     });
@@ -239,7 +239,7 @@ class DriverNotifications extends ChangeNotifier {
           session,
         );
       } catch (_) {
-        error = 'El aviso está en la bandeja, pero no pudo mostrarse en el teléfono.';
+        error = 'The notice is in the inbox but could not be shown on the phone.';
         _notify();
       }
     }
@@ -256,12 +256,12 @@ class DriverNotifications extends ChangeNotifier {
         (j) => j.sessionId == pending['sessionId'] && !j.cached,
       );
       if (matching.isEmpty) continue;
-      if (matching.first.status == 'Assigned') {
+      if (matching.first.status == 'Sent') {
         await _add(
           text(pending, 'id'),
           text(pending, 'sessionId'),
-          'Nuevo trabajo asignado',
-          'Dispatch te asignó ${matching.first.title}.',
+          'New job assigned',
+          'Dispatch assigned you ${matching.first.title}.',
         );
       }
       await store.delete('assignment_discovery', text(pending, 'id'));
@@ -281,7 +281,7 @@ class DriverNotifications extends ChangeNotifier {
             'job:${job.sessionId}:${job.status}:${job.order['revision']}',
             job.sessionId,
             'Trabajo actualizado',
-            'Dispatch actualizó ${job.title}.',
+            'Dispatch updated ${job.title}.',
             show: !service.pushConfigured,
           );
         }
@@ -294,7 +294,7 @@ class DriverNotifications extends ChangeNotifier {
             await _add(
               'message:${job.sessionId}:$id',
               job.sessionId,
-              'Mensaje de Dispatch',
+              'Dispatch message',
               text(m, 'body'),
               show: !service.pushConfigured,
             );
@@ -309,7 +309,7 @@ class DriverNotifications extends ChangeNotifier {
             await _add(
               'ticket:${job.sessionId}:$id:$status:${t['revision']}',
               job.sessionId,
-              'Ticket revisado',
+              'Ticket reviewed',
               'Ticket ${text(t, 'ticketNumber')}: $status.',
               show: !service.pushConfigured,
             );

@@ -23,12 +23,12 @@ class DriverRepositoryImpl implements DriverRepository {
   Future<void> pairDriver(String value) async {
     if (await driverBinding() != null) {
       throw const AppFailure(
-        'Desvincula el conductor actual antes de vincular otro.',
+        'Unlink the current driver before linking another.',
       );
     }
     if ((await pending()).isNotEmpty) {
       throw const AppFailure(
-        'Sincroniza los envíos pendientes antes de vincular el conductor.',
+        'Sync pending submissions before linking the driver.',
       );
     }
     final uri = Uri.tryParse(value.trim());
@@ -38,10 +38,10 @@ class DriverRepositoryImpl implements DriverRepository {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
-        !RegExp(r'^/dispatch-driver-connect/[a-f0-9]{64}$')
+        !RegExp(r'^/dispatch-driver-connect/[0-9A-Za-z]{12}$')
             .hasMatch(uri.path)) {
       throw const AppFailure(
-        'Pega el enlace HTTPS de vinculación del conductor generado en Dispatch.',
+        'Paste the HTTPS driver link generated in Dispatch.',
       );
     }
     final origin = uri.replace(path: '');
@@ -66,7 +66,7 @@ class DriverRepositoryImpl implements DriverRepository {
     );
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(text(binding, 'deviceToken')) ||
         text(binding, 'deviceId').isEmpty) {
-      throw const AppFailure('El servidor no devolvió una vinculación válida.');
+      throw const AppFailure('The server did not return a valid link.');
     }
     // Explicit pairing replaces manual links only when no unsent records exist.
     await store.write('driver_binding', 'current', {
@@ -98,14 +98,14 @@ class DriverRepositoryImpl implements DriverRepository {
       );
       if (text(page, 'deviceId') != text(binding, 'deviceId')) {
         throw const AppFailure(
-          'La respuesta no corresponde al conductor vinculado.',
+          'The response does not match the linked driver.',
         );
       }
       final rows = (page['jobs'] as List? ?? []).map(jsonObject).toList();
       for (final row in rows) {
         final id = number(row, 'id')?.toInt() ?? 0;
         if (id <= after) {
-          throw const AppFailure('La lista de trabajos no es válida.');
+          throw const AppFailure('The job list is not valid.');
         }
         after = id;
         final link = JobLink.parse(
@@ -118,7 +118,7 @@ class DriverRepositoryImpl implements DriverRepository {
         final eventId = text(row, 'eventId').isEmpty
             ? 'assignment-job:$id'
             : 'assignment:${row['eventId']}';
-        if (text(row, 'status') == 'Assigned' &&
+        if (text(row, 'status') == 'Sent' &&
             (previous == null ||
                 previous['deviceId'] != binding['deviceId'] ||
                 previous['eventId'] != eventId)) {
@@ -146,7 +146,7 @@ class DriverRepositoryImpl implements DriverRepository {
       await store.saveSessions(sessionsNow);
       if (page['hasMore'] != true) break;
       if (rows.isEmpty) {
-        throw const AppFailure('La paginación de trabajos no es válida.');
+        throw const AppFailure('The job pagination is not valid.');
       }
     }
   }
@@ -155,7 +155,7 @@ class DriverRepositoryImpl implements DriverRepository {
   Future<void> disconnectDriver() async {
     if ((await pending()).isNotEmpty) {
       throw const AppFailure(
-        'Sincroniza o resuelve los envíos pendientes antes de desvincular el conductor.',
+        'Sync or resolve pending submissions before unlinking the driver.',
       );
     }
     final binding = await driverBinding();
@@ -190,13 +190,13 @@ class DriverRepositoryImpl implements DriverRepository {
     final data = await api.call(link);
     final snapshot = AssignedJob.fromJson(id, data);
     if (snapshot.id <= 0) {
-      throw const AppFailure('El enlace no contiene un trabajo válido.');
+      throw const AppFailure('The link does not contain a valid job.');
     }
     final session = DriverSession(id: id, link: link, label: snapshot.title);
     final retained = existing.where((s) => s.id != id).toList();
     if (retained.length >= AppConfig.maxJobs) {
       throw const AppFailure(
-        'Puedes conectar hasta 20 trabajos. Desconecta uno antes de agregar otro.',
+        'You can connect up to 20 jobs. Disconnect one before adding another.',
       );
     }
     await store.write('cache', id, snapshot.toJson());
@@ -208,7 +208,7 @@ class DriverRepositoryImpl implements DriverRepository {
   Future<void> disconnect(String sessionId) async {
     if ((await pending()).any((p) => p.sessionId == sessionId)) {
       throw const AppFailure(
-        'Este trabajo tiene envíos pendientes. Sincronízalos o descártalos antes de desconectarlo.',
+        'This job has pending submissions. Sync or discard them before disconnecting.',
       );
     }
     await store.saveSessions(
@@ -246,7 +246,7 @@ class DriverRepositoryImpl implements DriverRepository {
   @override
   Future<void> sendMessage(DriverSession session, String message) async {
     if (message.trim().isEmpty || message.length > 1600) {
-      throw const AppFailure('Escribe un mensaje de hasta 1,600 caracteres.');
+      throw const AppFailure('Write a message of up to 1,600 characters.');
     }
     await api.call(
       session.link,
@@ -262,7 +262,7 @@ class DriverRepositoryImpl implements DriverRepository {
   Future<void> queueTicket(DriverSession session, Json payload) async {
     if ((await pending()).where((p) => p.kind == 'ticket').length >= 100) {
       throw const AppFailure(
-        'Hay 100 tickets pendientes. Sincroniza antes de agregar más.',
+        'There are 100 pending tickets. Sync before adding more.',
       );
     }
     final id = uuid.v4();
@@ -286,11 +286,11 @@ class DriverRepositoryImpl implements DriverRepository {
   @override
   Future<void> queueLocation(DriverSession session, DeviceFix fix) async {
     if (!fix.valid) {
-      throw const AppFailure('La ubicación recibida no es válida.');
+      throw const AppFailure('The location received is not valid.');
     }
     if ((await pending()).where((p) => p.kind == 'location').length >= 3000) {
       throw const AppFailure(
-        'La cola GPS está llena. Los puntos guardados se conservan. Sincroniza antes de continuar.',
+        'The GPS queue is full. Saved points are kept. Sync before continuing.',
       );
     }
     final id = uuid.v4();
@@ -327,7 +327,7 @@ class DriverRepositoryImpl implements DriverRepository {
         await store.write(
           'outbox',
           op.id,
-          op.reviewed('Reconecta el trabajo antes de reintentar.').toJson(),
+          op.reviewed('Reconnect the job before retrying.').toJson(),
         );
         continue;
       }
@@ -338,7 +338,7 @@ class DriverRepositoryImpl implements DriverRepository {
           final photo = await store.read('photo', photoId as String);
           if (photo == null) {
             throw const AppFailure(
-              'No se encuentra la imagen local. Conserva el pendiente y contacta a soporte.',
+              'The local image was not found. Keep the pending item and contact support.',
             );
           }
           body['photoBase64'] = photo['photoBase64'];

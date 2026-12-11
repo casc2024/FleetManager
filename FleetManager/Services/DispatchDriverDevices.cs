@@ -12,25 +12,29 @@ public partial class DispatchWorkspaceRepository
 {
     static string Secret()=>Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     static string HashSecret(string secret)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret))).ToLowerInvariant();
+    // Human-shared pairing code: 12 unambiguous base32 chars (Crockford, no I/L/O/U) = 60 bits, single-use, 15-min expiry.
+    const string PairingAlphabet="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    static string PairingCode(){var b=RandomNumberGenerator.GetBytes(12);var c=new char[12];for(int i=0;i<12;i++)c[i]=PairingAlphabet[b[i]&31];return new string(c);}
+    static string NormalizeCode(string? s)=>new string((s??"").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
     public async Task<Resultado> CreateDriverPairing(long driver,string user,CancellationToken ct)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@id AND is_active",ct,("id",driver))==0)return Resultado.Mal("Select an active driver.");
-        var token=Secret();
+        var token=PairingCode();
         await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE id_driver=@id AND consumed_at IS NULL",ct,("id",driver));
         await Execute(cn,tx,"INSERT INTO dispatch.driver_pairing(token_hash,id_driver,expires_at,created_by) VALUES(@hash,@id,now()+interval '15 minutes',@user)",ct,("hash",HashSecret(token)),("id",driver),("user",user));
         await tx.CommitAsync(ct);return Resultado.Bien("Driver pairing created.",new {pairingToken=token,expiresInMinutes=15});
     }
     public async Task<JsonObject?> ExchangeDriverPairing(DriverPairExchange req,CancellationToken ct)
     {
-        if(req.InstallationId==Guid.Empty||req.Platform is not ("android" or "ios")||!Regex.IsMatch(req.PairingToken??"","^[a-f0-9]{64}$"))return null;
+        var code=NormalizeCode(req.PairingToken);if(req.InstallationId==Guid.Empty||req.Platform is not ("android" or "ios" or "web")||!Regex.IsMatch(code,"^[0-9A-Z]{12}$"))return null;
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
-        var driver=await Scalar(cn,tx,"SELECT COALESCE((SELECT p.id_driver FROM dispatch.driver_pairing p JOIN dispatch.driver d USING(id_driver) WHERE token_hash=@hash AND consumed_at IS NULL AND expires_at>now() AND d.is_active FOR UPDATE OF p),0)",ct,("hash",HashSecret(req.PairingToken!)));
+        var driver=await Scalar(cn,tx,"SELECT COALESCE((SELECT p.id_driver FROM dispatch.driver_pairing p JOIN dispatch.driver d USING(id_driver) WHERE token_hash=@hash AND consumed_at IS NULL AND expires_at>now() AND d.is_active FOR UPDATE OF p),0)",ct,("hash",HashSecret(code)));
         if(driver==0)return null;
         var id=Guid.NewGuid();var credential=Secret();
         await Execute(cn,tx,"UPDATE dispatch.driver_device SET revoked_at=now(),registration_token=NULL WHERE installation_id=@install AND revoked_at IS NULL",ct,("install",req.InstallationId));
         await Execute(cn,tx,"INSERT INTO dispatch.driver_device(id_device,installation_id,id_driver,credential_hash,platform) VALUES(@id,@install,@driver,@hash,@platform)",ct,("id",id),("install",req.InstallationId),("driver",driver),("hash",HashSecret(credential)),("platform",req.Platform));
-        await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE token_hash=@hash",ct,("hash",HashSecret(req.PairingToken!)));
+        await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE token_hash=@hash",ct,("hash",HashSecret(code)));
         var name=(await Rows(cn,tx,"SELECT jsonb_build_object('name',name)::text FROM dispatch.driver WHERE id_driver=@id",ct,("id",driver))).OfType<JsonObject>().Single()["name"]!.ToString();
         await tx.CommitAsync(ct);return new(){["deviceId"]=id.ToString(),["deviceToken"]=credential,["driverId"]=driver,["driverName"]=name};
     }
@@ -42,7 +46,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<JsonObject?> DriverDeviceJobs(string credential,long after,CancellationToken ct)
     {
         await using var cn=await Open(ct);var device=await DriverDevice(cn,null,credential,ct);if(device==null)return null;
-        var rows=await Rows(cn,null,"SELECT jsonb_build_object('id',j.id_job,'token',j.token,'status',j.data->>'status','eventId',(SELECT max(e.id_event) FROM dispatch.driver_assignment_event e WHERE e.id_job=j.id_job))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_driver=@driver AND j.id_job>@after AND j.data->>'status' IN ('Assigned','Accepted','In progress') AND o.status<>'Cancelled' ORDER BY j.id_job LIMIT 100",ct,("driver",Id(device,"driverId")),("after",Math.Max(0,after)));
+        var rows=await Rows(cn,null,"SELECT jsonb_build_object('id',j.id_job,'token',j.token,'status',j.data->>'status','eventId',(SELECT max(e.id_event) FROM dispatch.driver_assignment_event e WHERE e.id_job=j.id_job))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_driver=@driver AND j.id_job>@after AND j.data->>'status' IN ('Sent','Accepted','In progress','In Transit','Paused') AND o.status<>'Cancelled' ORDER BY j.id_job LIMIT 100",ct,("driver",Id(device,"driverId")),("after",Math.Max(0,after)));
         // Job links are returned only over the authenticated device channel and never in push payloads.
         return new(){["deviceId"]=device["deviceId"]!.DeepClone(),["driverId"]=Id(device,"driverId"),["jobs"]=rows,["hasMore"]=rows.Count==100};
     }

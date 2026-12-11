@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 abstract final class AppConfig {
-  static const appName = 'STRATA Driver';
+  static const appName = 'TERVOX Driver';
   static const allowLocalHttp =
       kDebugMode &&
       bool.fromEnvironment('ALLOW_INSECURE_LOCALHOST', defaultValue: false);

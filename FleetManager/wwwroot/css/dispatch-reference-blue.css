@@ -151,3 +151,5 @@
 .tervox-cockpit .order-card .timeline-item th{background:#f5f9fc;color:#4a6782;font-size:11px}
 .tervox-cockpit .order-card .timeline-item td{font-size:12px;padding:7px 12px}
 .tervox-cockpit .order-card .timeline-item td .badge{border-radius:2px}
+/* Friendly activation code block */
+.dispatch-activation-code{font-family:Consolas,monospace;font-size:14px;letter-spacing:1px;word-break:break-all;line-height:1.5;background:#f4f9fd;border:1px solid #c9dcec;border-radius:2px;padding:10px;color:#153f6b}

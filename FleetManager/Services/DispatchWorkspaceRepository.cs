@@ -31,7 +31,7 @@ public partial class DispatchWorkspaceRepository
     const string JobSelect="""
       SELECT (j.data||jsonb_build_object('id',j.id_job,'orderId',j.id_order,'driverId',j.id_driver,'driverName',d.name,'driverPhone',d.phone,'driverTimeZone',COALESCE(d.profile->>'timeZone','America/Chicago'),'token',j.token,'revision',j.revision,
       'status',CASE WHEN j.is_legacy AND j.data->>'status'='Unassigned' THEN 'Unassigned' WHEN j.is_legacy THEN o.status ELSE j.data->>'status' END,'orderStatus',o.status,'legacy',j.is_legacy,'createdAt',j.created_at,'updatedAt',j.updated_at))::text
-      FROM dispatch.job j JOIN dispatch.driver d ON d.id_driver=j.id_driver JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
+      FROM dispatch.job j LEFT JOIN dispatch.driver d ON d.id_driver=j.id_driver JOIN dispatch.dispatch_order o ON o.id_order=j.id_order
       """;
     const string TicketSelect="""
       SELECT jsonb_build_object('id',t.id_ticket,'orderId',t.id_order,'jobId',COALESCE(t.id_job,legacy.id_job),'loadNo',t.load_no,'ticketNumber',COALESCE(t.ticket_number,''),'truck',COALESCE(t.truck,''),
@@ -100,7 +100,7 @@ public partial class DispatchWorkspaceRepository
         if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.dispatch_order WHERE project_id=@id",ct,("id",id))>0)return Resultado.Mal("A project with orders cannot be deleted. Change its status instead.");
         await Execute(cn,tx,"DELETE FROM dispatch.project WHERE id_project=@id",ct,("id",id));await Audit(cn,tx,"project",id,before,null,user,ip,ct,project:id);await tx.CommitAsync(ct);return Resultado.Bien("Project deleted.");
     }
-    public async Task<Resultado> SaveOrder(WorkspaceCommand req,string user,string? ip,CancellationToken ct)
+    public async Task<Resultado> SaveOrder(WorkspaceCommand req,string user,string? ip,CancellationToken ct,string? requestorName=null,long? requestorUserId=null)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=req.Id is >0?(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
@@ -123,7 +123,16 @@ public partial class DispatchWorkspaceRepository
         }
         var configuration=await ReadConfiguration(cn,tx,ct);if(before==null&&!req.Data.ContainsKey("geofenceDelaySeconds")&&Number(configuration,"revision")>0)patch["geofenceDelaySeconds"]=configuration["exitDelay"]?.DeepClone();
         if(DispatchOrderForm.Prepare(project,before,req.Data,patch,(int)(Number(configuration,"exitDelay")??defaultGeofenceDelay)) is {} formError)return Resultado.Mal(formError);
+        if(before==null&&!patch.ContainsKey("status"))patch["status"]="Assigned";
         var after=Merge("order",before??selected.Defaults,patch);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        TruckPlan? plan=null;
+        if(after.ContainsKey("truckCount")){
+            var calculated=DispatchTruckPlan.Calculate(after);if(calculated.Error!=null)return Resultado.Mal(calculated.Error);plan=calculated.Plan;
+            if(before!=null&&DispatchTruckPlan.Fields.Where(k=>k!="truckCount").Any(k=>!JsonNode.DeepEquals(before[k],after[k]))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job j WHERE id_order=@o AND (j.data->>'releasedAt' IS NOT NULL OR j.data->>'startAt' IS NOT NULL OR EXISTS(SELECT 1 FROM dispatch.ticket t WHERE t.id_job=j.id_job))",ct,("o",req.Id))>0)return Resultado.Mal("Released or ticketed planning cannot be overwritten. Use an audited correction or a new order.");
+            after["plannedLoads"]=plan!.TotalLoads;after["plannedQuantity"]=plan.TotalQuantity;after["requestedLoads"]=plan.TotalLoads;after["requestedTons"]=plan.EstimatedTons??0;after["loadsPerTruck"]=plan.LoadsPerTruck;after["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);
+        }
+        else after["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);
+        after["requestorUserId"]=before?["requestorUserId"]?.DeepClone()??(requestorUserId==null?null:JsonValue.Create(requestorUserId.Value));
         var sql=before==null?"""
           INSERT INTO dispatch.dispatch_order(project_id,pickup,delivery,material,pickup_time,scheduled_loads,rate_type,freight_rate,status,instructions,created_by,workspace_data)
           VALUES(@p,@pickup,@delivery,@material,@start,@loads,@unit,@rate,@status,@ins,@u,@data::jsonb) RETURNING id_order
@@ -133,6 +142,8 @@ public partial class DispatchWorkspaceRepository
           """;
         var id=await Scalar(cn,tx,sql,ct,("p",(long)projectId),("pickup",Text(after,"pickup")),("delivery",Text(after,"delivery")),("material",Text(after,"material")),("start",Text(after,"scheduledStart")),("loads",(int)(Number(after,"requestedLoads")??1)),("unit",Text(after,"rateType")),("rate",Number(after,"vendorRate")??0),("status",Text(after,"status")),("ins",Text(after,"instructions")),("u",user),("data",after.ToJsonString()),("id",req.Id??0));
         if(before==null)await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET order_no='ORD-'||lpad(id_order::text,6,'0') WHERE id_order=@id",ct,("id",id));
+        if(plan!=null&&await ReconcileTruckRooms(cn,tx,id,after,plan,user,ip,ct,before!=null&&new[]{"quantityPerTruck","orderUnit","capacityUnit","truckCapacity","running"}.All(k=>JsonNode.DeepEquals(before[k],after[k]))) is {} roomError)return Resultado.Mal(roomError);
+        if(plan!=null)await RecalculatePlannedTotals(cn,tx,id,user,ct);
         await SaveZones(cn,tx,id,before,after,user,ct);
         await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
     }
@@ -143,23 +154,59 @@ public partial class DispatchWorkspaceRepository
         var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id",ct,("id",orderId))).OfType<JsonObject>().FirstOrDefault();if(order==null)return Resultado.Mal("Order not found.");
         var before=req.Id is >0?(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@id AND j.id_order=@o FOR UPDATE OF j",ct,("id",req.Id),("o",orderId))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Job changed. Refresh before saving.");
-        if(before!=null&&Number(req.Data,"driverId")!=null&&Number(req.Data,"driverId")!=Number(before,"driverId"))return Resultado.Mal("Driver cannot be replaced on a recorded job. Cancel it and assign another driver.");
+        if(req.Data.Any(p=>new[]{"releasedAt","releasedBy","releaseVersion"}.Contains(p.Key)))return Resultado.Mal("Release metadata is server controlled. Use SEND.");
+        if(before==null)before=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@o AND j.id_driver IS NULL AND j.data->>'status'='Unassigned' ORDER BY j.id_job LIMIT 1 FOR UPDATE OF j",ct,("o",orderId))).OfType<JsonObject>().FirstOrDefault();
+        if(before!=null&&Number(before,"driverId")!=null&&Number(req.Data,"driverId")!=null&&Number(req.Data,"driverId")!=Number(before,"driverId"))return Resultado.Mal("Driver cannot be replaced on a recorded job. Cancel it and assign another driver.");
         if(before==null&&Text(order,"status")=="Cancelled")return Resultado.Mal("Cannot assign a cancelled order.");
+        if(before==null&&order.ContainsKey("truckCount"))return Resultado.Mal("All planned rooms are assigned. Use + Job or Edit Trucks Count first.");
         var defaults=(JsonObject)order.DeepClone();defaults["status"]="Assigned";
-        var after=Merge("job",before??defaults,req.Data);if(Validate("job",after) is {} error)return Resultado.Mal(error);
+        var after=Merge("job",before??defaults,req.Data);
+        if(Text(after,"status")=="Unassigned"&&Number(after,"driverId")>0)after["status"]="Assigned";
+        if(Text(after,"status")!=Text(before??defaults,"status")&&!(Text(before??defaults,"status")=="Unassigned"&&Text(after,"status")=="Assigned"))return Resultado.Mal("Use the audited status menu or SEND to change this job state.");
+        if(before!=null&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(before)))>0)&&req.Data.Any(p=>new[]{"customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","material","pickup","delivery"}.Contains(p.Key)&&!JsonNode.DeepEquals(before[p.Key],p.Value)))return Resultado.Mal("Executed job rates and sites are historical. Create a new job or use a reviewed correction.");
+        if(req.Data.ContainsKey("plannedLoads")||req.Data.ContainsKey("requestedLoads"))return Resultado.Mal("Planned loads are calculated by the server. Edit Quantity per Truck or authorize an additional load.");
+        if(req.Data.ContainsKey("requestedQuantity")&&Text(after,"orderUnit")!=""){
+            if(before!=null&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(before)))>0)&&!JsonNode.DeepEquals(before["requestedQuantity"],after["requestedQuantity"]))return Resultado.Mal("Executed quantities cannot be overwritten.");
+            var calculation=DispatchTruckPlan.Calculate(new(){["truckCount"]=1,["quantityPerTruck"]=after["requestedQuantity"]?.DeepClone(),["truckCapacity"]=after["truckCapacity"]?.DeepClone(),["orderUnit"]=Text(after,"orderUnit"),["capacityUnit"]=Text(after,"capacityUnit")});
+            if(calculation.Error!=null)return Resultado.Mal(calculation.Error);after["plannedLoads"]=calculation.Plan!.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
+        }
+        if(before!=null&&DispatchTruckPlan.Released(before)&&Text(before,"startAt")==""&&new[]{"scheduledStart","requestedQuantity","running","material","pickup","delivery","customerRate","vendorRate","driverRate","truck","trailer"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["status"]="Assigned";after["releasedAt"]=null;after["releasedBy"]=null;}
+        if(Validate("job",after) is {} error)return Resultado.Mal(error);
         if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");
         if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendorRatePending","driverRatePending","status"}.Any(k=>k.EndsWith("RateType",StringComparison.Ordinal)?RateBasis(before,k[..^4])!=RateBasis(after,k[..^4]):k.EndsWith("RatePending",StringComparison.Ordinal)?Flag(before,k)!=Flag(after,k):!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
         var driver=Id(after,"driverId");if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@d AND is_active",ct,("d",driver))==0)return Resultado.Mal("Select an active driver.");
-        if(before==null&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d",ct,("o",orderId),("d",driver))>0)return Resultado.Mal("This driver already has a job on this order.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d AND id_job<>@j",ct,("o",orderId),("d",driver),("j",before==null?0:Id(before)))>0)return Resultado.Mal("This driver already has a job on this order.");
+        if(await AssignmentConflict(cn,tx,order,after,before==null?0:Id(before),ct) is {} conflictError)return Resultado.Mal(conflictError);
         if(!Flag(after,"workApproved")&&(Flag(after,"payableApproved")||Flag(after,"receivableApproved")))return Resultado.Mal("Approve the job before approving payables or receivables.");
         if(Flag(after,"payableApproved")&&(Flag(after,"vendorRatePending")||Flag(after,"driverRatePending")))return Resultado.Mal("Confirm vendor and driver rates before approving payables.");
         if(Flag(after,"workApproved")&&HasHourlyRate(after)&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
         if((Flag(after,"payableApproved")||Flag(after,"receivableApproved"))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j AND status IN('Captured','Flagged')",ct,("j",req.Id??0))>0)return Resultado.Mal("Review all pending or flagged loads before approving billing.");
         var sql=before==null?"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,@d,@token,@data::jsonb,@u,@u) RETURNING id_job":
-            "UPDATE dispatch.job SET data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
-        var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",req.Id??0));
+            "UPDATE dispatch.job SET id_driver=@d,data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
+        var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",before==null?0:Id(before)));
         if(before!=null&&Flag(before,"legacy"))await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status=@s WHERE id_order=@o",ct,("s",Text(after,"status")),("o",orderId));
+        if(before!=null&&Number(after,"plannedLoads")!=Number(before,"plannedLoads")){
+            await Execute(cn,tx,"DELETE FROM dispatch.planned_load WHERE id_job=@j AND id_ticket IS NULL",ct,("j",id));
+            await Execute(cn,tx,"INSERT INTO dispatch.planned_load(id_job,sequence) SELECT @j,n FROM generate_series(1,@n) n ON CONFLICT DO NOTHING",ct,("j",id),("n",(int)(Number(after,"plannedLoads")??0)));
+        }
+        await RecalculatePlannedTotals(cn,tx,orderId,user,ct);
         await Audit(cn,tx,"job",id,before,after,user,ip,ct,project:(long?)Number(order,"projectId"),order:orderId,job:id);await AutoCompleteOrder(cn,tx,orderId,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Job saved.",new{id});
+    }
+    static async Task<string?> AssignmentConflict(NpgsqlConnection cn,NpgsqlTransaction tx,JsonObject order,JsonObject after,long jobId,CancellationToken ct)
+    {
+        var driver=Id(after,"driverId");
+        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND j.id_driver IS NOT NULL AND o.workspace_data->>'serviceDate'=@day AND j.data->>'status' NOT IN ('Unassigned','Declined','Completed','Cancelled') AND (j.id_driver=@driver OR (@truck<>'' AND lower(j.data->>'truck')=lower(@truck)) OR (@trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)))",ct,("id",jobId),("day",Text(order,"serviceDate")),("driver",driver),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")));
+        foreach(var conflict in conflicts.OfType<JsonObject>()){
+            var from=TimeSpan.TryParse(Text(after,"scheduledStart"),out var a)?a.TotalHours:0;var other=TimeSpan.TryParse(Text(conflict,"time"),out var b)?b.TotalHours:0;
+            var duration=Number(order,"jobTimeHours") is >0?Number(order,"jobTimeHours")!.Value:24;var otherDuration=Number(conflict,"hours") is >0?Number(conflict,"hours")!.Value:24;
+            if(from<other+(double)otherDuration&&other<from+(double)duration)return "Driver, truck or trailer overlaps another assignment. Set accurate planned times before assigning again.";
+        }
+        var equipment=await ReadEquipment(cn,tx,ct);
+        foreach(var key in new[]{"truck","trailer"})if(Text(after,key)!=""){
+            var registered=equipment.OfType<JsonObject>().FirstOrDefault(e=>Text(e,"number").Equals(Text(after,key),StringComparison.OrdinalIgnoreCase));
+            if(registered!=null&&(Text(registered,"status")!="Active"||key=="truck"&&Text(registered,"group").StartsWith("TRAILER")||key=="trailer"&&Text(registered,"group").StartsWith("TRUCK")))return "Select active, compatible Dispatch equipment.";
+        }
+        return null;
     }
     static async Task Audit(NpgsqlConnection cn,NpgsqlTransaction tx,string entity,long id,JsonObject? before,JsonObject? after,string user,string? ip,CancellationToken ct,long? project=null,long? order=null,long? job=null)
     {

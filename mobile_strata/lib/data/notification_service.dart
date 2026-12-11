@@ -97,8 +97,8 @@ class NativeNotificationService implements NotificationService {
         ?.createNotificationChannel(
           const AndroidNotificationChannel(
             'strata_dispatch',
-            'STRATA Dispatch',
-            description: 'Novedades de trabajos, mensajes y tickets',
+            'TERVOX Dispatch',
+            description: 'Job updates, messages and tickets',
             importance: Importance.high,
           ),
         );
@@ -173,7 +173,7 @@ class NativeNotificationService implements NotificationService {
           FirebaseMessaging.instance.getAPNSToken,
         )) {
       throw const AppFailure(
-        'iOS todavía no confirmó el registro APNs. Revisa la conexión y reintenta el registro push. Si persiste, verifica la firma de Apple y la capacidad Push Notifications.',
+        'iOS has not confirmed APNs registration yet. Check the connection and retry push registration. If it persists, verify the Apple signing and the Push Notifications capability.',
       );
     }
     await FirebaseMessaging.instance.setAutoInitEnabled(true);
@@ -205,13 +205,13 @@ class NativeNotificationService implements NotificationService {
   @override
   Future<void> show(int id, String payload) => _local.show(
     id: id,
-    title: 'STRATA Driver',
-    body: 'Tienes una novedad de Dispatch. Abre la app para revisarla.',
+    title: 'TERVOX Driver',
+    body: 'You have a new Dispatch update. Open the app to review it.',
     payload: payload,
     notificationDetails: const NotificationDetails(
       android: AndroidNotificationDetails(
         'strata_dispatch',
-        'STRATA Dispatch',
+        'TERVOX Dispatch',
         importance: Importance.high,
         priority: Priority.high,
         visibility: NotificationVisibility.private,

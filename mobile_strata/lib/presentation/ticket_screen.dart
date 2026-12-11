@@ -20,7 +20,6 @@ class _TicketScreenState extends State<TicketScreen> {
       _tons = TextEditingController(),
       _gross = TextEditingController(),
       _tare = TextEditingController(),
-      _material = TextEditingController(),
       _date = TextEditingController(),
       _time = TextEditingController();
   bool _leaving = false;
@@ -42,9 +41,9 @@ class _TicketScreenState extends State<TicketScreen> {
       if (recovered == null || !mounted || model.photo != null) return;
       if (await confirmAction(
             context,
-            'Foto recuperada de la cámara',
-            '¿Esta foto corresponde al trabajo ${model.job.title}? Comprueba la imagen y los datos antes de enviarlos.',
-            action: 'Usar foto',
+            'Photo recovered from camera',
+            'Does this photo belong to job ${model.job.title}? Check the image and details before sending.',
+            action: 'Use photo',
           ) &&
           mounted) {
         model.useRecovered(recovered);
@@ -57,7 +56,7 @@ class _TicketScreenState extends State<TicketScreen> {
 
   @override
   void dispose() {
-    for (final c in [_number, _tons, _gross, _tare, _material, _date, _time]) {
+    for (final c in [_number, _tons, _gross, _tare, _date, _time]) {
       c.dispose();
     }
     model.dispose();
@@ -71,7 +70,6 @@ class _TicketScreenState extends State<TicketScreen> {
     _tons.text = s.tons?.toStringAsFixed(3) ?? '';
     _gross.text = s.grossLb?.toString() ?? '';
     _tare.text = s.tareLb?.toString() ?? '';
-    _material.text = s.material ?? '';
     _date.text = s.date == null
         ? ''
         : DateFormat('MM/dd/yyyy').format(DateTime.parse(s.date!));
@@ -82,8 +80,8 @@ class _TicketScreenState extends State<TicketScreen> {
     if (model.photo != null &&
         !await confirmAction(
           context,
-          '¿Reemplazar la imagen?',
-          'Se volverán a proponer los datos del nuevo ticket. Revisa cualquier corrección manual antes de reemplazarlo.',
+          'Replace the image?',
+          'Ticket details will be suggested again from the new image. Review any manual corrections before replacing it.',
           action: 'Reemplazar',
         )) {
       return;
@@ -113,8 +111,8 @@ class _TicketScreenState extends State<TicketScreen> {
     if (model.photo == null ||
         await confirmAction(
           context,
-          '¿Salir del ticket?',
-          'Todavía no se ha guardado. La imagen original del teléfono no se eliminará.',
+          'Leave ticket?',
+          'Not saved yet. The original image on the phone will not be deleted.',
           action: 'Salir',
         )) {
       if (mounted) {
@@ -135,7 +133,6 @@ class _TicketScreenState extends State<TicketScreen> {
       tons: _tons.text,
       gross: _gross.text,
       tare: _tare.text,
-      material: _material.text,
       date: date,
       time: _time.text,
     );
@@ -188,7 +185,7 @@ class _TicketScreenState extends State<TicketScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('STRATA Driver'),
+          title: const Text('TERVOX Driver'),
           leading: BackButton(onPressed: _back),
         ),
         body: SafeArea(
@@ -201,7 +198,7 @@ class _TicketScreenState extends State<TicketScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${text(model.job.job, 'truck', 'Camión pendiente')} · ${text(model.job.order, 'material')}',
+                '${text(model.job.job, 'truck', 'Truck pending')} · ${text(model.job.order, 'material')}',
                 style: const TextStyle(color: StrataTheme.gray),
               ),
               const SizedBox(height: 18),
@@ -232,7 +229,7 @@ class _TicketScreenState extends State<TicketScreen> {
                           ),
                           SizedBox(height: 8),
                           Text(
-                            'Asegúrate de que el ticket completo sea visible.',
+                            'Make sure the full ticket is visible.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: StrataTheme.gray),
                           ),
@@ -285,7 +282,7 @@ class _TicketScreenState extends State<TicketScreen> {
                     children: [
                       LinearProgressIndicator(),
                       SizedBox(height: 8),
-                      Text('Procesando en el dispositivo…'),
+                      Text('Processing on device…'),
                     ],
                   ),
                 ),
@@ -302,11 +299,11 @@ class _TicketScreenState extends State<TicketScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     model.busy
-                        ? 'Foto cargada. Leyendo los datos del ticket…'
+                        ? 'Photo loaded. Reading ticket details…'
                         : model.photo!.ocrError ??
                               (model.photo!.ocrText.isEmpty
-                                  ? 'No se pudo extraer texto. Ingresa los datos manualmente.'
-                                  : 'OCR completado. Compara los datos con la foto antes de enviarlos.'),
+                                  ? 'Text could not be extracted. Enter the details manually.'
+                                  : 'OCR complete. Compare the details with the photo before sending.'),
                     style: const TextStyle(
                       color: StrataTheme.gray,
                       fontSize: 13,
@@ -325,13 +322,12 @@ class _TicketScreenState extends State<TicketScreen> {
                 suffix: 'Ton',
                 size: 30,
               ),
-              _field('Material', _material),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: _field(
-                      'Fecha ticket',
+                      'Ticket date',
                       _date,
                       readOnly: true,
                       onTap: () async {
@@ -351,7 +347,7 @@ class _TicketScreenState extends State<TicketScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _field(
-                      'Hora ticket',
+                      'Ticket time',
                       _time,
                       readOnly: true,
                       onTap: () async {
@@ -370,7 +366,7 @@ class _TicketScreenState extends State<TicketScreen> {
                 ],
               ),
               ExpansionTile(
-                title: const Text('Pesos de báscula (opcional)'),
+                title: const Text('Scale weights (optional)'),
                 tilePadding: EdgeInsets.zero,
                 children: [
                   TextField(
@@ -403,12 +399,12 @@ class _TicketScreenState extends State<TicketScreen> {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text(
-                      'Neto = (bruto − tara) / 2,000. Los valores siempre se validan en el servidor.',
+                      'Net = (gross − tare) / 2,000. Values are always validated on the server.',
                     ),
                   ),
                 ],
               ),
-              const SectionTitle('Ubicación del ticket'),
+              const SectionTitle('Ticket location'),
               if (model.location != null)
                 SiteLink(
                   'Coordenadas',
@@ -446,7 +442,7 @@ class _TicketScreenState extends State<TicketScreen> {
               ),
               if (model.photo?.ocrText.isNotEmpty == true)
                 ExpansionTile(
-                  title: const Text('Texto extraído'),
+                  title: const Text('Extracted text'),
                   tilePadding: EdgeInsets.zero,
                   children: [
                     SelectableText(
@@ -470,11 +466,11 @@ class _TicketScreenState extends State<TicketScreen> {
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: model.busy || model.saving ? null : _save,
-                child: Text(model.saving ? 'Guardando…' : 'Submit Ticket'),
+                child: Text(model.saving ? 'Saving…' : 'Submit Ticket'),
               ),
               const SizedBox(height: 12),
               const Text(
-                'Se guarda primero en este teléfono y se sincroniza con Dispatch. La aprobación es un paso independiente.',
+                'Saved on this phone first and synced with Dispatch. Approval is a separate step.',
                 style: TextStyle(fontSize: 12, color: StrataTheme.gray),
               ),
               const SizedBox(height: 24),

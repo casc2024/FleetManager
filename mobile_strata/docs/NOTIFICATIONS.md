@@ -1,4 +1,4 @@
-# Asignaciones y notificaciones de STRATA Driver 1.2.1
+# Asignaciones y notificaciones de STRATA Driver 1.3.0
 
 ## Flujo implementado
 
@@ -9,10 +9,10 @@
    vez el código/enlace de activación. Jobs abre directamente, sin formulario de
    conectar órdenes ni botón «+». La app muestra el nombre y el servidor del
    conductor, y confirma si la vinculación sigue siendo válida.
-4. Cada nueva asignación aparece en **Jobs → Pendiente**, antes de los trabajos
+4. Cada trabajo liberado con SEND aparece en **Jobs → Pendiente**, antes de los trabajos
    en progreso, con **Aceptar solicitud**. No se introducen enlaces por orden.
 5. Activar **Settings → Notificaciones** y conceder permiso al teléfono.
-6. Al asignar un trabajo desde la web, PostgreSQL registra un evento dirigido al
+6. Al pulsar **SEND** para una asignación válida desde la web, PostgreSQL registra un evento dirigido al
    `id_driver` asignado. El servidor entrega el aviso exclusivamente a los dispositivos
    activos vinculados a ese mismo conductor. No hay un canal global de conductores.
 7. Al tocar el aviso, la app consulta sus asignaciones con la credencial privada del
@@ -35,11 +35,12 @@ Aplicar en este orden, después de las migraciones existentes de Dispatch:
 ```text
 db/dispatch_mobile_notifications.sql
 db/dispatch_assignment_notifications.sql
+db/dispatch_business_rules_v1.sql
 ```
 
 La nueva migración es repetible. Crea tablas de vinculación, dispositivos, eventos,
 entregas y notificaciones web; instala un trigger en `dispatch.job`. El trigger
-registra la asignación y la aceptación dentro de la transacción del cambio. No
+registra la liberación con SEND y la aceptación dentro de la transacción del cambio. No
 modifica los datos históricos de proyectos, tickets ni otros esquemas.
 
 El servidor utiliza una cola duradera de entregas por evento/dispositivo. Revisa

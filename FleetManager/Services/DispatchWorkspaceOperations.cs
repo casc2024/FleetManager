@@ -9,6 +9,7 @@ public partial class DispatchWorkspaceRepository
 {
     public async Task<Resultado> Review(WorkspaceReview req,string user,string? ip,CancellationToken ct)
     {
+        if(req.Status=="Rejected"&&(string.IsNullOrWhiteSpace(req.Reason)||req.Reason.Trim().Length is <3 or >500))return Resultado.Mal("A rejection reason of 3-500 characters is required.");
         if(!new[]{"Approved","Captured","Flagged","Rejected"}.Contains(req.Status)||req.All&&req.Status!="Approved")return Resultado.Mal("Invalid ticket review.");
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",req.OrderId))).OfType<JsonObject>().FirstOrDefault();
@@ -21,7 +22,7 @@ public partial class DispatchWorkspaceRepository
             if(!req.All&&req.Revision!=null&&Id(ticket,"revision")!=req.Revision)return Resultado.Mal("Ticket changed. Reload before reviewing.");
             if(req.Status=="Approved"){
                 var verified=ticket["review"]?["verifiedBy"]?.ToString();
-                if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_ticket<>@id AND lower(btrim(ticket_number))=lower(btrim(@n))",ct,("id",Id(ticket)),("n",Text(ticket,"ticketNumber")))>0){if(req.All)continue;return Resultado.Mal("Duplicate ticket number. Correct it before approval.");}
+                if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_ticket<>@id AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("id",Id(ticket)),("n",Text(ticket,"ticketNumber")))>0){if(req.All)continue;return Resultado.Mal("Duplicate ticket number. Correct it before approval.");}
                 if(Text(ticket,"status")=="Flagged"||Text(ticket,"status")=="Rejected"||!Flag(ticket,"hasPhoto")||Number(ticket,"netTons") is not >0||(!req.Verified||req.All)&&string.IsNullOrEmpty(verified)){
                     if(req.All)continue;return Resultado.Mal("Open ticket review, resolve flags and verify the original image before approval.");
                 }
@@ -31,6 +32,7 @@ public partial class DispatchWorkspaceRepository
             var after=(JsonObject)ticket.DeepClone();after["status"]=req.Status;
             var review=after["review"] as JsonObject??new JsonObject();if(after["review"]==null)after["review"]=review;
             review["verifiedBy"]=req.Status=="Approved"?user:null;review["verifiedAt"]=req.Status=="Approved"?DateTimeOffset.UtcNow.ToString("O"):null;
+            if(req.Status=="Rejected"){review["rejectionReason"]=req.Reason!.Trim();review["rejectedBy"]=user;review["rejectedAt"]=DateTimeOffset.UtcNow.ToString("O");}
             await Execute(cn,tx,"UPDATE dispatch.ticket SET review_data=@r::jsonb WHERE id_ticket=@t",ct,("r",review.ToJsonString()),("t",Id(ticket)));
             await Audit(cn,tx,"ticket",Id(ticket),ticket,after,user,ip,ct,(long?)Number(order,"projectId"),req.OrderId,(long?)Number(ticket,"jobId"));
             await Invalidate(cn,tx,(long?)Number(ticket,"jobId"),user,ip,ct);count++;
@@ -76,16 +78,30 @@ public partial class DispatchWorkspaceRepository
                 await tx.CommitAsync(ct);return Resultado.Bien("Load already captured.",new{id=Id(existing),alreadyCaptured=true});
             }
         }
+        if(token!=null&&Text(job,"status") is not ("In progress" or "In Transit" or "Completed"))return Resultado.Mal("Start the released job before capturing a ticket.");
         if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("n",req.TicketNumber))>0)return Resultado.Mal("This ticket number already exists in this Dispatch workspace. Review the original rather than creating another load.");
+        if(photo==null)return Resultado.Mal("An original ticket photo is required.");
+        if(token!=null&&req.Extraction?.Reviewed!=true)return Resultado.Mal("Confirm the ticket information before submitting.");
+        if(Number(job,"plannedLoads") is {} limit&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(job)))>=limit)return Resultado.Mal("All planned loads have tickets. Ask Dispatch to authorize an additional load.");
         var captureReview=DispatchTicketExtraction.Review(req.Extraction,user);
         if(req.ClientSubmissionId is {} clientId)captureReview["clientSubmission"]=new JsonObject{["id"]=clientId.ToString("D"),["hash"]=submissionHash};
+        var reportOrder=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
+        var reportSnapshot=new JsonObject();foreach(var key in new[]{"supplier","materialBuyPrice","materialUnit","material","pickup","delivery","vendor","truck","requestedQuantity","requestedLoads","orderUnit","driverName"})reportSnapshot[key]=(job.ContainsKey(key)?job[key]:reportOrder[key])?.DeepClone();
+        if(req.Extraction?.Material is {Length:>0} capturedMaterial)reportSnapshot["material"]=capturedMaterial.Trim();
+        var reportCompany=await ReadCompany(cn,tx,ct);reportSnapshot["company"]=Text(reportCompany,"company");
+        captureReview["reportSnapshot"]=reportSnapshot;
+        captureReview["photoSha256"]=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(photo!));
+        captureReview["rateSnapshot"]=new JsonObject();foreach(var key in new[]{"customerRate","vendorRate","driverRate","customerRateType","vendorRateType","driverRateType","rateType"})captureReview["rateSnapshot"]![key]=job[key]?.DeepClone();
+        var discrepancy=req.GrossLb!=null&&req.NetTons!=null&&Math.Abs(req.NetTons.Value-tons.Value)>0.001m;captureReview["weightDiscrepancy"]=discrepancy;
         var orderId=Id(job,"orderId");var jobId=Id(job);var rate=Number(job,"vendorRate")??0;
         var freight=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),rate,tons.Value,1,null);
         var id=await Scalar(cn,tx,"""
             INSERT INTO dispatch.ticket(id_order,id_job,load_no,ticket_number,truck,gross_lb,tare_lb,net_lb,net_tons,rate,freight,status,photo,photo_mime,created_by,review_data)
-            VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,'Captured',@photo,@mime,@u,@review::jsonb) RETURNING id_ticket
-            """,ct,("o",orderId),("j",jobId),("n",req.TicketNumber.Trim()),("truck",Text(job,"truck")),("g",req.GrossLb),("tare",req.TareLb),("lb",tons*2000),("tons",Math.Round(tons.Value,3)),("r",rate),("f",freight),("photo",photo),("mime",mime),("u",user),("review",captureReview.ToJsonString()));
+            VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,@reviewStatus,@photo,@mime,@u,@review::jsonb) RETURNING id_ticket
+            """,ct,("o",orderId),("j",jobId),("n",req.TicketNumber.Trim()),("truck",Text(job,"truck")),("g",req.GrossLb),("tare",req.TareLb),("lb",tons*2000),("tons",Math.Round(tons.Value,3)),("r",rate),("f",freight),("photo",photo),("mime",mime),("u",user),("reviewStatus",discrepancy?"Flagged":"Captured"),("review",captureReview.ToJsonString()));
+        if(job.ContainsKey("plannedLoads"))await Execute(cn,tx,"UPDATE dispatch.planned_load SET id_ticket=@ticket WHERE id_load=(SELECT id_load FROM dispatch.planned_load WHERE id_job=@j AND id_ticket IS NULL ORDER BY sequence LIMIT 1)",ct,("ticket",id),("j",jobId));
         await Invalidate(cn,tx,jobId,user,ip,ct);
         await Audit(cn,tx,"ticket",id,null,new JsonObject{["ticketNumber"]=req.TicketNumber,["netTons"]=tons,["status"]="Captured",["hasPhoto"]=photo!=null},user,ip,ct,order:orderId,job:jobId);
         await tx.CommitAsync(ct);return Resultado.Bien("Load captured. Review is required before billing.",new{id});
@@ -112,7 +128,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<JsonObject?> Mobile(string token,CancellationToken ct)
     {
         await using var cn=await Open(ct);
-        var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null)return null;
+        var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null||!DispatchTruckPlan.Released(job)&&Text(job,"status") is not ("Accepted" or "In progress" or "Paused" or "Completed" or "Declined"))return null;
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
         foreach(var key in new[]{"projectNotes","orderNotes","chargeToAccount"})order.Remove(key);
@@ -127,8 +143,13 @@ public partial class DispatchWorkspaceRepository
         var job=(await Rows(cn,tx,JobSelect+" WHERE j.token=@t FOR UPDATE OF j",ct,("t",token))).OfType<JsonObject>().FirstOrDefault();if(job==null)return Resultado.Mal("Job not found.");
         var current=Text(job,"status");
         if(Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This order is cancelled.");
-        if(!(current=="Assigned"&&status=="Accepted"||current=="Accepted"&&status=="In progress"||current=="In progress"&&status=="Completed"))return Resultado.Mal("Refresh the job and follow Accept → Start → Complete.");
+        if(!(current=="Sent"&&status is "Accepted" or "Declined"||current=="Accepted"&&status=="In progress"||current=="In progress"&&status is "Completed" or "Paused"||current=="Paused"&&status=="In progress"))return Resultado.Mal("Refresh the job and follow Accept → Start → Complete.");
         var patch=new JsonObject{["status"]=status};if(status=="In progress")patch["startAt"]=DateTimeOffset.UtcNow.ToString("O");if(status=="Completed")patch["endAt"]=DateTimeOffset.UtcNow.ToString("O");
+        if(status=="Paused")patch["pausedAt"]=DateTimeOffset.UtcNow.ToString("O");
+        if(current=="Paused"&&status=="In progress"){
+            if(DateTimeOffset.TryParse(Text(job,"pausedAt"),out var paused))patch["pauseMinutes"]=(Number(job,"pauseMinutes")??0)+(decimal)(DateTimeOffset.UtcNow-paused).TotalMinutes;
+            patch["pausedAt"]=null;patch["startAt"]=job["startAt"]?.DeepClone();
+        }
         var after=Merge("job",job,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         var user="driver:"+Text(job,"driverName");await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("u",user),("j",Id(job)));
         if(Flag(job,"legacy"))await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status=@s WHERE id_order=@o",ct,("s",status),("o",Id(job,"orderId")));

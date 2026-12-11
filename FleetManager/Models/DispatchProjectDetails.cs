@@ -6,12 +6,12 @@ namespace FleetManager.Models;
 
 public static class DispatchProjectDetails
 {
-    public static readonly string[] SharedFields=["pickupContact","deliveryContact","serviceClass","unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","materialUnit","materialBuyPrice","materialSellPrice","documentUrl","driverNotes","orderNotes","internalNotes"];
+    public static readonly string[] SharedFields=["supplier","pickupContact","deliveryContact","serviceClass","unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","materialUnit","materialBuyPrice","materialSellPrice","documentUrl","driverNotes","orderNotes","internalNotes"];
     public static readonly string[] ProjectFields=[..SharedFields,"totalQuantity","siteRates","materialRates"];
     public static readonly string[] NumericFields=["unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","totalQuantity","materialBuyPrice","materialSellPrice"];
     public static readonly string[] RateKeys=["customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate"];
     public static readonly string[] MaterialKeys=["materialUnit","materialBuyPrice","materialSellPrice"];
-    public static readonly string[] Units=["ton","load","yard","mile","hour"];
+    public static readonly string[] Units=["ton","load","yard","mile","hour","tonne","meter","foot","liter","bushel"];
     public static string Normalize(string text)=>Regex.Replace(text.Trim(),@"\s+"," ").ToUpperInvariant();
     public static bool SafeUrl(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var url)&&url.Scheme is "https" or "http"&&string.IsNullOrEmpty(url.UserInfo);
 

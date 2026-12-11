@@ -12,7 +12,7 @@ import 'notifications_test.dart' show FakeNotices;
 import 'view_model_test.dart' show FakeDevice;
 
 class InteractiveAssignmentApi extends AssignmentApi {
-  var status = 'Assigned';
+  var status = 'Sent';
   @override
   Future<Json> call(JobLink link, {String path = '', Json? body}) async {
     if (body?['status'] != null) status = body!['status'].toString();
@@ -101,13 +101,13 @@ void main() {
     api.assigned.add({
       'id': 7,
       'token': '1234567890abcdef1234567890abcdef',
-      'status': 'Assigned',
+      'status': 'Sent',
       'eventId': 11,
     });
     await repo.synchronizeAssignments();
     final session = (await repo.sessions()).single;
     final job = AssignedJob.fromJson(session.id, {
-      'job': {'id': 7, 'status': 'Assigned'},
+      'job': {'id': 7, 'status': 'Sent'},
       'order': {'name': 'Tarea A'},
       'messages': <Json>[],
       'tickets': <Json>[],
@@ -154,7 +154,7 @@ void main() {
       api.assigned.add({
         'id': 7,
         'token': '1234567890abcdef1234567890abcdef',
-        'status': 'Assigned',
+        'status': 'Sent',
         'eventId': 11,
       });
       await driver.refresh();
@@ -193,13 +193,13 @@ void main() {
     api.assigned.add({
       'id': 7,
       'token': '1234567890abcdef1234567890abcdef',
-      'status': 'Assigned',
+      'status': 'Sent',
       'eventId': 11,
     });
     await repo.synchronizeAssignments();
     final session = (await repo.sessions()).single;
     final job = AssignedJob.fromJson(session.id, {
-      'job': {'id': 7, 'status': 'Assigned'},
+      'job': {'id': 7, 'status': 'Sent'},
       'order': {'name': 'Tarea A'},
       'messages': <Json>[],
       'tickets': <Json>[],

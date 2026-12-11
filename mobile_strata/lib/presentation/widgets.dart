@@ -8,21 +8,23 @@ import 'theme.dart';
 String displayTime(dynamic raw) {
   final date = DateTime.tryParse(raw?.toString() ?? '');
   return date == null
-      ? 'Sin registrar'
+      ? 'Not recorded'
       : DateFormat('MM/dd/yyyy hh:mm a').format(date.toLocal());
 }
 
 String displayStatus(String status) =>
     const {
-      'Assigned': 'Pendiente',
-      'Accepted': 'Aceptado',
-      'In progress': 'En progreso',
-      'Completed': 'Completado',
-      'Cancelled': 'Cancelado',
-      'Captured': 'Pendiente de revisión',
-      'Approved': 'Aprobado',
-      'Flagged': 'Observado',
-      'Rejected': 'Rechazado',
+      'Sent': 'Pending acceptance',
+      'Declined': 'Declined',
+      'Paused': 'Paused',
+      'Accepted': 'Accepted',
+      'In progress': 'In progress',
+      'Completed': 'Completed',
+      'Cancelled': 'Cancelled',
+      'Captured': 'Pending review',
+      'Approved': 'Approved',
+      'Flagged': 'Flagged',
+      'Rejected': 'Rejected',
     }[status] ??
     status;
 
@@ -151,7 +153,7 @@ Future<bool> confirmAction(
   BuildContext context,
   String title,
   String content, {
-  String action = 'Confirmar',
+  String action = 'Confirm',
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -161,7 +163,7 @@ Future<bool> confirmAction(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancelar'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),

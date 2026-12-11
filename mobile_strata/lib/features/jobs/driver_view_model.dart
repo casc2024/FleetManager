@@ -87,7 +87,7 @@ class DriverViewModel extends ChangeNotifier {
       pending = await repository.pending();
       await notifications?.observe(jobs);
     } catch (_) {
-      error = 'No se pudieron leer los datos locales de forma segura. Reintenta sin desinstalar la aplicación.';
+      error = 'Local data could not be read securely. Retry without uninstalling the app.';
     } finally {
       busy = false;
       _notify();
@@ -116,7 +116,7 @@ class DriverViewModel extends ChangeNotifier {
       error = e.message;
       return false;
     } catch (_) {
-      error = 'No se pudo conectar el trabajo de forma segura.';
+      error = 'The job could not be connected securely.';
       return false;
     } finally {
       busy = false;
@@ -136,7 +136,7 @@ class DriverViewModel extends ChangeNotifier {
     } on AppFailure catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'No se pudo vincular el conductor. Solicita un enlace nuevo si el anterior ya se utilizó.';
+      error = 'The driver could not be linked. Request a new link if the previous one was already used.';
     } finally {
       driver = await repository.driverBinding();
       busy = false;
@@ -170,12 +170,15 @@ class DriverViewModel extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> transition(AssignedJob job) async {
-    final next = {
-      'Assigned': 'Accepted',
-      'Accepted': 'In progress',
-      'In progress': 'Completed',
-    }[job.status];
+  Future<void> transition(AssignedJob job, {String? target}) async {
+    final next =
+        target ??
+        {
+          'Sent': 'Accepted',
+          'Accepted': 'In progress',
+          'In progress': 'Completed',
+          'Paused': 'In progress',
+        }[job.status];
     if (next == null || busy) return;
     busy = true;
     error = null;
@@ -187,7 +190,7 @@ class DriverViewModel extends ChangeNotifier {
     } on AppFailure catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'No se pudo cambiar el estado. Actualiza antes de reintentar.';
+      error = 'The status could not be changed. Refresh before retrying.';
     } finally {
       busy = false;
     }
@@ -208,12 +211,12 @@ class DriverViewModel extends ChangeNotifier {
       final sent = await repository.synchronize();
       pending = await repository.pending();
       if (!quiet) {
-        notice = sent > 0 ? '$sent envíos confirmados por el servidor.' : 'No hay nuevos envíos confirmados. Revisa la conexión y los pendientes.';
+        notice = sent > 0 ? '$sent submissions confirmed by the server.' : 'No new submissions confirmed. Check the connection and pending items.';
       }
       if (!busy) await refresh();
     } catch (_) {
       if (!quiet) {
-        error = 'No se pudo sincronizar. Los pendientes se conservan.';
+        error = 'Sync failed. Pending items are kept.';
       }
     } finally {
       syncing = false;
@@ -242,7 +245,7 @@ class DriverViewModel extends ChangeNotifier {
     try {
       if ((await repository.pending()).any((p) => p.sessionId == id)) {
         throw const AppFailure(
-          'Este trabajo tiene envíos pendientes. Sincronízalos o descártalos antes de desconectarlo.',
+          'This job has pending submissions. Sync or discard them before disconnecting.',
         );
       }
       if (notifications?.enabled == true &&
@@ -279,14 +282,14 @@ class DriverViewModel extends ChangeNotifier {
           lastFix = fix.capturedAt;
           await updateQueue();
         } catch (_) {
-          error = 'No se pudo guardar el punto GPS. Se detuvo el seguimiento y se conservan los pendientes.';
+          error = 'The GPS point could not be saved. Tracking stopped and pending items are kept.';
           await stopTracking();
         }
       },
       onError: (Object e) async {
         error = e is AppFailure
             ? e.message
-            : 'El seguimiento GPS se interrumpió.';
+            : 'GPS tracking was interrupted.';
         await stopTracking();
       },
     );
