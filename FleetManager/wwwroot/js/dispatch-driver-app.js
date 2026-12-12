@@ -79,33 +79,57 @@
       }
       return res.text().then(function (text) {
         var data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
-        if (!res.ok) throw new Error((data && (data.mensaje || data.message)) || "Request failed.");
+        if (!res.ok) throw new Error((data && (data.mensaje || data.message)) || (path === "/driver-device/pair" ? "The activation service is temporarily unavailable. This does not mean your code expired. Retry or contact Dispatch." : "The driver service is temporarily unavailable. Retry shortly."));
+        if (data === null) throw new Error("The server returned an invalid response. Retry or contact Dispatch.");
         return data;
       });
+    }).catch(function (error) {
+      if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) throw new Error("Unable to reach Dispatch. Check your connection and retry; this is not a code-expiry response.");
+      throw error;
     });
   }
 
   /* ---------- data sync ---------- */
+  var syncInFlight = null;
   function syncJobs() {
-    return api("/driver-device/jobs?after=0", { auth: true }).then(function (res) {
-      var list = (res && res.jobs) || [];
-      return Promise.all(list.map(function (j) {
-        return api("/mobile/" + encodeURIComponent(j.token)).then(function (full) {
-          return { token: j.token, listStatus: j.status, full: full };
-        }).catch(function () { return null; });
-      })).then(function (rows) {
-        var storeMap = jobStore();
-        rows.forEach(function (r) {
-          if (!r || !r.full) return;
-          storeMap[r.token] = {
-            token: r.token, job: r.full.job, order: r.full.order,
-            tickets: r.full.tickets || [], messages: r.full.messages || [], at: Date.now()
-          };
+    if (syncInFlight) return syncInFlight;
+    var list = [];
+    function page(after) {
+      return api('/driver-device/jobs?after=' + after, { auth: true }).then(function (res) {
+        if (!res || !Array.isArray(res.jobs)) throw new Error('Invalid assignment list.');
+        var rows = res.jobs;
+        rows.forEach(function (j) {
+          if (!(j.id > after) || !j.token) throw new Error('Invalid assignment page.');
+          after = j.id; list.push(j);
         });
-        write(LS.jobs, storeMap);
-        return storeMap;
+        if (res.hasMore) {
+          if (!rows.length) throw new Error('Invalid assignment pagination.');
+          return page(after);
+        }
       });
-    });
+    }
+    syncInFlight = page(0).then(function () {
+      return Promise.all(list.map(function (j) {
+        return api('/mobile/' + encodeURIComponent(j.token)).then(function (full) {
+          return { token: j.token, listStatus: j.status, full: full };
+        }).catch(function () { return { token: j.token, listStatus: j.status }; });
+      }));
+    }).then(function (rows) {
+      var old = jobStore(), storeMap = {};
+      rows.forEach(function (r) {
+        if (r.full) storeMap[r.token] = {
+          token: r.token, job: r.full.job, order: r.full.order,
+          tickets: r.full.tickets || [], messages: r.full.messages || [], at: Date.now()
+        };
+        else if (old[r.token]) {
+          storeMap[r.token] = old[r.token];
+          storeMap[r.token].job.status = r.listStatus;
+        }
+      });
+      write(LS.jobs, storeMap);
+      return storeMap;
+    }).finally(function () { syncInFlight = null; });
+    return syncInFlight;
   }
   function loadJob(token) {
     return api("/mobile/" + encodeURIComponent(token)).then(function (full) {
@@ -131,6 +155,7 @@
       '  <input id="tvxCode" class="tvx-code-in" inputmode="latin" autocomplete="one-time-code" ' +
       '         maxlength="14" placeholder="XXXX-XXXX-XXXX" spellcheck="false">' +
       '  <button id="tvxActivate" class="tvx-primary">Activate</button>' +
+      '  <p id="tvxActivationError" class="tvx-activation-error" role="alert" aria-live="polite"></p>' +
       '  <p class="tvx-hint">Ask Dispatch for your activation code. It expires 15 minutes after it is issued and works once.</p>' +
       '</div>';
     var input = $("tvxCode");
@@ -145,11 +170,15 @@
     if (state.busy) return;
     var code = ($("tvxCode").value || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
     if (code.length !== 12) { toast("Enter the 12-character activation code.", true); return; }
+    $("tvxActivationError").textContent = "";
+    try { localStorage.setItem("tervox.storage-check", "x".repeat(1024)); localStorage.removeItem("tervox.storage-check"); }
+    catch (e) { $("tvxActivationError").textContent = "Allow website storage in this browser before activating the device."; return; }
     state.busy = true; $("tvxActivate").disabled = true;
     api("/driver-device/pair", {
       method: "POST",
       body: { pairingToken: code, installationId: installationId(), platform: "web" }
     }).then(function (res) {
+      if (!res || !/^[a-f0-9]{64}$/.test(res.deviceToken || "") || !res.driverId) throw new Error("The server did not confirm activation. Contact Dispatch before requesting another code.");
       write(LS.device, { deviceToken: res.deviceToken, driverName: res.driverName, driverId: res.driverId });
       write(LS.jobs, {});
       state.busy = false; state.view = "jobs";
@@ -157,7 +186,8 @@
       return refreshAndRender();
     }).catch(function (e) {
       state.busy = false; var b = $("tvxActivate"); if (b) b.disabled = false;
-      toast(e.message, true);
+      var error = $("tvxActivationError"); if (error) error.textContent = e.message;
+      else toast(e.message, true);
     });
   }
 
@@ -213,7 +243,9 @@
     var jobs = sortedActive();
     var body = jobs.length
       ? '<div class="tvx-list">' + jobs.map(jobCard).join("") + '</div>'
-      : '<div class="tvx-empty">No assigned jobs yet.<br>Pull sync after Dispatch sends you work.</div>';
+      : '<div class="tvx-empty">No assigned jobs yet.<br>New assignments appear automatically.</div>';
+    var cancelled = sortedJobs().filter(function (entry) { return entry.job && entry.job.status === 'Cancelled'; });
+    if (cancelled.length) body += '<h3 class="tvx-h3">Cancelled by Dispatch</h3><div class="tvx-list">' + cancelled.map(jobCard).join('') + '</div>';
     renderShell('<h2 class="tvx-h2">Assigned jobs</h2>' + body);
     bindOpeners();
   }
@@ -472,6 +504,23 @@
   function refreshAndRender() {
     return syncJobs().then(render).catch(function (e) { toast(e.message, true); render(); });
   }
+
+  function backgroundSync() {
+    if (!device() || document.hidden || state.busy) return;
+    var previous = state.token && jobStore()[state.token];
+    var previousStatus = previous && previous.job.status;
+    syncJobs().then(function (jobs) {
+      if (state.view === 'job' && !jobs[state.token]) {
+        state.view = 'jobs'; state.token = null; state.photo = null; render();
+      } else if (state.view === 'jobs' || state.view === 'history' ||
+                 (state.view === 'job' && jobs[state.token].job.status !== previousStatus)) {
+        render();
+      }
+    }).catch(function () {}); // Keep the last verified list while offline.
+  }
+  window.setInterval(backgroundSync, 10000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) backgroundSync(); });
+  window.addEventListener('focus', backgroundSync);
 
   /* ---------- boot ---------- */
   if (device()) { render(); refreshAndRender(); } else { renderActivation(); }

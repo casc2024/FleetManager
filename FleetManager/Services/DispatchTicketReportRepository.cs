@@ -11,7 +11,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
         var state=new JsonObject{
             ["projects"]=await Rows(cn,tx,ProjectSelect,ct),["orders"]=await Rows(cn,tx,OrderSelect,ct),
-            ["jobs"]=await Rows(cn,tx,JobSelect,ct),["tickets"]=await Rows(cn,tx,TicketSelect,ct)
+            ["jobs"]=await Rows(cn,tx,JobSelect,ct),["tickets"]=await Rows(cn,tx,TicketSelect+" WHERE t.status='Approved'",ct)
         };
         var company=await ReadCompany(cn,tx,ct);await tx.CommitAsync(ct);
         return DispatchTicketReport.Build(state,filter,Text(company,"company"));

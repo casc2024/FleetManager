@@ -30,10 +30,12 @@ CREATE TABLE IF NOT EXISTS dispatch.driver_pairing (
 );
 CREATE TABLE IF NOT EXISTS dispatch.driver_device (
  id_device uuid PRIMARY KEY, installation_id uuid NOT NULL, id_driver bigint NOT NULL REFERENCES dispatch.driver(id_driver),
- credential_hash char(64) NOT NULL UNIQUE, platform text NOT NULL CHECK(platform IN ('android','ios')),
+ credential_hash char(64) NOT NULL UNIQUE, platform text NOT NULL CHECK(platform IN ('android','ios','web')),
  registration_token text, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(), revoked_at timestamptz
 );
+ALTER TABLE dispatch.driver_device DROP CONSTRAINT IF EXISTS driver_device_platform_check;
+ALTER TABLE dispatch.driver_device ADD CONSTRAINT driver_device_platform_check CHECK(platform IN ('android','ios','web'));
 CREATE UNIQUE INDEX IF NOT EXISTS ux_driver_active_installation ON dispatch.driver_device(installation_id) WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_driver_push_target ON dispatch.driver_device(registration_token) WHERE revoked_at IS NULL AND registration_token IS NOT NULL;
 CREATE TABLE IF NOT EXISTS dispatch.driver_assignment_event (

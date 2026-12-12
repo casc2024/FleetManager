@@ -6,7 +6,7 @@ namespace FleetManager.Controllers;
 
 [AllowAnonymous][ApiController][Route("api/dispatch/workspace/driver-device")]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-public class DispatchDriverDevicesController(DispatchWorkspaceRepository repo):Controller
+public class DispatchDriverDevicesController(DispatchWorkspaceRepository repo,ILogger<DispatchDriverDevicesController>? logger=null):Controller
 {
     [HttpPost("otp/request")][RequestSizeLimit(1024)]
     public async Task<IActionResult> RequestOtp(DriverOtpRequest req,[FromServices]IServicioSms sms,[FromServices]IConfiguration cfg,CancellationToken ct)
@@ -25,7 +25,11 @@ public class DispatchDriverDevicesController(DispatchWorkspaceRepository repo):C
     string Credential()=>Request.Headers.Authorization.ToString() is var h&&h.StartsWith("Bearer ",StringComparison.Ordinal)?h[7..]:"";
     [HttpPost("pair")][RequestSizeLimit(1024)]
     public async Task<IActionResult> Pair(DriverPairExchange req,CancellationToken ct)
-    { var result=await repo.ExchangeDriverPairing(req,ct);return result==null?Unauthorized(new{mensaje="The activation code has expired or has already been used."}):Ok(result); }
+    {
+        try{var result=await repo.ExchangeDriverPairing(req,ct);return result==null?Unauthorized(new{mensaje="The activation code is invalid, expired, replaced by a newer code, or already used. Ask Dispatch for a new code."}):Ok(result);}
+        catch(DispatchSchemaUpgradeRequiredException e){logger?.LogWarning("Driver activation upgrade unavailable. Reference {Reference}",HttpContext.TraceIdentifier);return StatusCode(503,new{mensaje=e.Message,reference=HttpContext.TraceIdentifier});}
+        catch(Exception e)when(e is not OperationCanceledException){logger?.LogError("Driver activation failed. Type {Type}; reference {Reference}",e.GetType().Name,HttpContext.TraceIdentifier);return StatusCode(503,new{mensaje="The activation service is temporarily unavailable. This does not mean your code expired. Retry or contact Dispatch.",reference=HttpContext.TraceIdentifier});}
+    }
     [HttpGet("jobs")]
     public async Task<IActionResult> Jobs([FromQuery]long after,CancellationToken ct)
     { var result=await repo.DriverDeviceJobs(Credential(),after,ct);return result==null?Unauthorized():Ok(result); }

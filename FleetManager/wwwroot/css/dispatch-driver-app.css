@@ -138,3 +138,5 @@ textarea.tvx-in { resize: vertical; }
 .tvx-toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%) translateY(20px); background: var(--tvx-blue-dk); color: #fff; padding: 11px 18px; border-radius: 2px; font-size: 13px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 20; max-width: 90%; text-align: center; }
 .tvx-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .tvx-toast.err { background: var(--tvx-red); }
+
+.tvx-activation-error{color:var(--tvx-red);background:#fff1f1;border:1px solid #e6b8b8;padding:12px;font-size:14px;line-height:1.5;width:100%;max-width:480px;text-align:left}.tvx-activation-error:empty{display:none}

@@ -11,3 +11,14 @@
 .tervox-cockpit .order-truck-planning label:has(input[type=checkbox]){display:flex;flex-direction:row;align-items:center;gap:7px}.tervox-cockpit .order-truck-planning input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;padding:0;flex:none}
 
 .tervox-cockpit .table-wrap:has(>table [data-job-row]){container-type:inline-size}.tervox-cockpit .table-wrap:has(>table [data-job-row]) .job-panel{width:calc(100cqw - 24px);max-width:100%}.tervox-cockpit [data-job-row]>td:last-child{min-width:150px}.tervox-cockpit .job-panel .summary-card{border-radius:1px;border-color:#b7d0e3}.tervox-cockpit .job-panel .tabs button{border-radius:1px}
+
+.tervox-cockpit .dispatch-order-name{font-weight:700;line-height:1.5}.tervox-cockpit .dispatch-order-customer{display:block;margin-top:5px}.tervox-cockpit .direct-assignment-picker{display:flex;align-items:flex-end;gap:6px;padding:9px 0;flex-wrap:wrap;max-width:280px}.tervox-cockpit .direct-assignment-picker label{display:flex;flex-direction:column;gap:5px;font-size:11px;min-width:160px}.tervox-cockpit .direct-assignment-picker select{border:1px solid #a9c8dd;border-radius:1px;background:#fff;max-width:250px;padding:6px;font-size:11px}.tervox-cockpit .direct-assignment-hint{padding:10px;background:#eaf4fb;border:1px solid #b2cfe2;margin:12px 0;font-size:12px;display:flex;align-items:center;gap:9px}
+
+/* Expand order details from the manifest row, retaining independent action controls. */
+.dispatch-manifest-row{cursor:pointer}
+.dispatch-manifest-row:hover>td{background:#eef7fc}
+.dispatch-manifest-row:focus-visible{outline:2px solid #0076bd;outline-offset:-2px}
+
+.tervox-cockpit [data-job-row] .job-approved-billing{border-top:1px solid #c4dce9;padding-top:5px;margin-top:6px;font-weight:600}.tervox-cockpit [data-job-row] .job-approved-receivable{color:#248048}.tervox-cockpit [data-job-row] .job-approved-payable{color:#315a78}
+
+.approval-issue-filters{display:flex;gap:5px;flex-wrap:wrap;align-self:flex-end}.approval-issue-filters button[aria-pressed="true"]{background:#235b88;color:white}.toolbar:has(.approval-issue-filters) .date-input{min-width:225px}

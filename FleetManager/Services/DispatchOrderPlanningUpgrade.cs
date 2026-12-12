@@ -17,6 +17,7 @@ public partial class DispatchWorkspaceRepository
                 WHERE attrelid=to_regclass('dispatch.job') AND attname='id_driver' AND NOT attnotnull AND NOT attisdropped)
                 AND to_regclass('dispatch.planned_load') IS NOT NULL
                 AND to_regclass('dispatch.driver_otp') IS NOT NULL
+                AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('dispatch.driver_device') AND conname='driver_device_platform_check' AND strpos(pg_get_constraintdef(oid),'''web''')>0)
                 AND to_regclass('dispatch.driver_assignment_event') IS NOT NULL
                 AND to_regclass('dispatch.web_notification') IS NOT NULL
                 AND EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

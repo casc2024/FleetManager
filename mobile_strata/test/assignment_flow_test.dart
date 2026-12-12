@@ -282,6 +282,46 @@ void main() {
     notices.dispose();
     api.close();
   });
+  test('Assignment synchronization updates status, withdraws and restores jobs without deleting queued data', () async {
+    final api = InteractiveAssignmentApi(), store = MemoryStore();
+    final repo = DriverRepositoryImpl(api, store);
+    await repo.pairDriver(
+      'https://dispatch.example.com/dispatch-driver-connect/${'b' * 12}',
+    );
+    api.assigned.add({
+      'id': 7,
+      'token': '1234567890abcdef1234567890abcdef',
+      'status': 'Sent',
+    });
+    await repo.synchronizeAssignments();
+    final session = (await repo.sessions()).single;
+    expect((await repo.load(session)).status, 'Sent');
+    api.status = 'Accepted';
+    api.assigned.single['status'] = 'Accepted';
+    await repo.synchronizeAssignments();
+    expect((await repo.load(session)).status, 'Accepted');
+    api.status = 'Cancelled';
+    api.assigned.single['status'] = 'Cancelled';
+    await repo.synchronizeAssignments();
+    final cancelled = await repo.load(session);
+    expect(cancelled.status, 'Cancelled');
+    expect(cancelled.canCapture, isFalse);
+    await store.write('outbox', 'pending-test', {'fixture': 'retained'});
+    await store.write('photo', 'pending-test', {'fixture': 'retained'});
+    api.assigned.clear();
+    await repo.synchronizeAssignments();
+    await expectLater(
+      repo.load(session),
+      throwsA(isA<AppFailure>().having((e) => e.statusCode, 'withdrawn', 410)),
+    );
+    expect(await store.read('outbox', 'pending-test'), isNotNull);
+    expect(await store.read('photo', 'pending-test'), isNotNull);
+    api.assigned.add({'id': 7, 'token': session.link.token, 'status': 'Sent'});
+    api.status = 'Sent';
+    await repo.synchronizeAssignments();
+    expect((await repo.load(session)).status, 'Sent');
+    api.close();
+  });
   test('Invalid pairing links never reach the API', () async {
     final api = AssignmentApi();
     final repo = DriverRepositoryImpl(api, MemoryStore());

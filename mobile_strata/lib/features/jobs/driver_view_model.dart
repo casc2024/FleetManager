@@ -49,7 +49,7 @@ class DriverViewModel extends ChangeNotifier {
     await refresh();
     initialized = true;
     _timer = Timer.periodic(
-      const Duration(seconds: 30),
+      const Duration(seconds: 10),
       (_) => synchronize(quiet: true),
     );
     _notify();
@@ -78,11 +78,21 @@ class DriverViewModel extends ChangeNotifier {
         try {
           loaded.add(await repository.load(s));
         } on AppFailure catch (e) {
-          failures.add('${s.label}: ${e.message}');
+          if (e.statusCode != 410) failures.add('${s.label}: ${e.message}');
         }
       }
       jobs = loaded;
-      selectedId ??= jobs.isEmpty ? null : jobs.first.sessionId;
+      if (!jobs.any((j) => j.sessionId == selectedId)) {
+        selectedId = jobs.isEmpty ? null : jobs.first.sessionId;
+      }
+      if (trackingSession != null &&
+          !jobs.any(
+            (j) =>
+                j.sessionId == trackingSession &&
+                ['In progress', 'In Transit'].contains(j.status),
+          )) {
+        await stopTracking();
+      }
       error = failures.isEmpty ? null : failures.join('\n');
       pending = await repository.pending();
       await notifications?.observe(jobs);
@@ -287,9 +297,7 @@ class DriverViewModel extends ChangeNotifier {
         }
       },
       onError: (Object e) async {
-        error = e is AppFailure
-            ? e.message
-            : 'GPS tracking was interrupted.';
+        error = e is AppFailure ? e.message : 'GPS tracking was interrupted.';
         await stopTracking();
       },
     );

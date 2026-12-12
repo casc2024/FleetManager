@@ -128,7 +128,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<JsonObject?> Mobile(string token,CancellationToken ct)
     {
         await using var cn=await Open(ct);
-        var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null||!DispatchTruckPlan.Released(job)&&Text(job,"status") is not ("Accepted" or "In progress" or "Paused" or "Completed" or "Declined"))return null;
+        var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null||!DispatchTruckPlan.Released(job)&&Text(job,"status") is not ("Accepted" or "In progress" or "Paused" or "Completed" or "Declined" or "Cancelled"))return null;
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
         foreach(var key in new[]{"projectNotes","orderNotes","chargeToAccount"})order.Remove(key);

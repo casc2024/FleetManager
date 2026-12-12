@@ -1,3 +1,4 @@
+using FleetManager.Services;
 using FleetManager.Models;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,6 +20,6 @@ public partial class DispatchWorkspaceController
     {
         if(filter.Validate() is {} error)return BadRequest(new{mensaje=error});
         var rows=await repo.TicketReport(filter,ct);
-        return File(FleetManager.Services.DispatchTicketReportExcel.Create(rows),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"TERVOX-Ticket-Report-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
+        return File(FleetManager.Services.DispatchTicketReportExcel.Create(rows,await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","tervox-logo.png"),ct),User.Usuario()?.Name??U(),DateTimeOffset.UtcNow),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"TERVOX-Ticket-Report-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 }

@@ -85,6 +85,10 @@ public partial class DispatchWorkspaceRepository
         var before=req.Id is >0?(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Project changed. Refresh before saving.");
         var patch=(JsonObject)req.Data.DeepClone();if(await ResolveProjectCustomer(cn,tx,before,req.Data,patch,ct) is {} customerError)return Resultado.Mal(customerError);
+        if(patch.ContainsKey("vendor")&&Text(patch,"vendor")!=""&&Text(patch,"vendor")!=Text(before??new(),"vendor")){
+            var vendors=await ReadAccounts(cn,tx,ct);
+            if(!vendors.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&Text(a,"type")=="Vendor"&&Text(a,"name")==Text(patch,"vendor")))return Resultado.Mal("Select a Vendor account from Settings / Accounts.");
+        }
         var after=Merge("project",before,patch);await ApplyConfiguredFences(cn,tx,before,after,await ReadConfiguration(cn,tx,ct),ct);if(Validate("project",after) is {} error)return Resultado.Mal(error);
         long id;
         if(before==null)id=await Scalar(cn,tx,"INSERT INTO dispatch.project(data,created_by,updated_by) VALUES(@data::jsonb,@u,@u) RETURNING id_project",ct,("data",after.ToJsonString()),("u",user));
@@ -148,7 +152,7 @@ public partial class DispatchWorkspaceRepository
         await SaveZones(cn,tx,id,before,after,user,ct);
         await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
     }
-    public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct)
+    public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct,bool sendImmediately=false)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         if(req.Data["customerRateCard"]!=null||req.Data["vendorRateCard"]!=null)return Resultado.Mal("Rate cards are inherited from the saved order; edit job rates to override them.");
@@ -182,6 +186,11 @@ public partial class DispatchWorkspaceRepository
         if(Flag(after,"payableApproved")&&(Flag(after,"vendorRatePending")||Flag(after,"driverRatePending")))return Resultado.Mal("Confirm vendor and driver rates before approving payables.");
         if(Flag(after,"workApproved")&&HasHourlyRate(after)&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
         if((Flag(after,"payableApproved")||Flag(after,"receivableApproved"))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j AND status IN('Captured','Flagged')",ct,("j",req.Id??0))>0)return Resultado.Mal("Review all pending or flagged loads before approving billing.");
+        if(sendImmediately&&Text(after,"status")=="Assigned"){
+            if(Number(after,"plannedLoads")==0&&Text(after,"orderUnit")!="hour")return Resultado.Mal("A reserve room with zero loads cannot be assigned to the driver app.");
+            if(new[]{"pickup","delivery","material","scheduledStart"}.Any(k=>string.IsNullOrWhiteSpace(Text(after,k))&&string.IsNullOrWhiteSpace(Text(order,k))))return Resultado.Mal("Complete pickup, drop-off, material and start time before assigning to the driver app.");
+            after["status"]="Sent";after["releasedAt"]=DateTimeOffset.UtcNow.ToString("O");after["releasedBy"]=user;after["releaseVersion"]=(before==null?0:Id(before,"revision"))+1;
+        }
         var sql=before==null?"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,@d,@token,@data::jsonb,@u,@u) RETURNING id_job":
             "UPDATE dispatch.job SET id_driver=@d,data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
         var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",before==null?0:Id(before)));
@@ -195,12 +204,11 @@ public partial class DispatchWorkspaceRepository
     }
     static async Task<string?> AssignmentConflict(NpgsqlConnection cn,NpgsqlTransaction tx,JsonObject order,JsonObject after,long jobId,CancellationToken ct)
     {
-        var driver=Id(after,"driverId");
-        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND j.id_driver IS NOT NULL AND o.workspace_data->>'serviceDate'=@day AND j.data->>'status' NOT IN ('Unassigned','Declined','Completed','Cancelled') AND (j.id_driver=@driver OR (@truck<>'' AND lower(j.data->>'truck')=lower(@truck)) OR (@trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)))",ct,("id",jobId),("day",Text(order,"serviceDate")),("driver",driver),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")));
+        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND j.id_driver IS NOT NULL AND o.workspace_data->>'serviceDate'=@day AND j.data->>'status' NOT IN ('Unassigned','Declined','Completed','Cancelled') AND ((@truck<>'' AND lower(j.data->>'truck')=lower(@truck)) OR (@trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)))",ct,("id",jobId),("day",Text(order,"serviceDate")),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")));
         foreach(var conflict in conflicts.OfType<JsonObject>()){
             var from=TimeSpan.TryParse(Text(after,"scheduledStart"),out var a)?a.TotalHours:0;var other=TimeSpan.TryParse(Text(conflict,"time"),out var b)?b.TotalHours:0;
             var duration=Number(order,"jobTimeHours") is >0?Number(order,"jobTimeHours")!.Value:24;var otherDuration=Number(conflict,"hours") is >0?Number(conflict,"hours")!.Value:24;
-            if(from<other+(double)otherDuration&&other<from+(double)duration)return "Driver, truck or trailer overlaps another assignment. Set accurate planned times before assigning again.";
+            if(from<other+(double)otherDuration&&other<from+(double)duration)return "Truck or trailer overlaps another assignment. Set accurate planned equipment times before assigning again.";
         }
         var equipment=await ReadEquipment(cn,tx,ct);
         foreach(var key in new[]{"truck","trailer"})if(Text(after,key)!=""){

@@ -37,3 +37,5 @@
 :is(#project-editor,#editor,#content) .schedule-shifts button{font-size:9px;padding:4px 5px;min-height:23px;color:#2863dc;background:#edf3ff}
 
 #content .dispatch-board-dates .schedule-control{width:163px}#content .dispatch-board-dates .schedule-control>input:not([hidden]){width:100%;padding-right:36px;min-height:32px}#content .dispatch-board-dates .schedule-trigger{font-size:12px}
+
+.schedule-selection-mode{display:flex;gap:5px;margin-bottom:7px}.schedule-selection-mode button{flex:1}.schedule-selection-mode button[aria-pressed="true"]{background:#235b88;color:white}.schedule-range-help{font-size:11px;color:#496c83;margin:5px 0 9px}

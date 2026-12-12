@@ -26,6 +26,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
+    [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct,true));
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
@@ -126,7 +127,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         var sheets=new List<MaterialIqExcel.Sheet>{new("Geofence events",["Job","Event ID","Zone","Event","US Central time","Dwell seconds"],report.Events.Select(e=>Row(job,e.Id,e.Zone,e.Type,Stamp(e.At),e.DwellSeconds)).ToArray()),
             new("GPS coverage",["Job","Samples","Rejected samples","Coverage gaps or route changes","Observed seconds","Stationary seconds","Observed distance meters"],[Row(job,report.Samples,report.RejectedSamples,report.Gaps,report.CoveredSeconds,report.StationarySeconds,report.DistanceMeters)])};
         foreach(var (name,trips) in new[]{("Outbound travel",report.OutboundTrips),("Return travel",report.ReturnTrips),("Completed cycles",report.Cycles)})sheets.Add(new(name,["Job","Start US Central","End US Central","Seconds"],trips.Select(t=>Row(job,Stamp(t.Start),Stamp(t.End),t.Seconds)).ToArray()));
-        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"JCK-GPS-job-{job}.xlsx");
+        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","tervox-logo.png"),ct);return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo,"TERVOX"),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"TERVOX-GPS-job-{job}.xlsx");
     }
     [AllowAnonymous][HttpPost("mobile/{token}/locations")]public Task<IActionResult> Locations(string token,[FromBody]WorkspaceLocation[] points,CancellationToken ct)=>Run(async()=>await repo.Locations(token,points,ct));
     [HttpPost("email-digest")]public Task<IActionResult> EmailDigest([FromBody]WorkspaceDigest req,CancellationToken ct)=>Run(async()=>{
@@ -149,15 +150,31 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpGet("export")]public async Task<IActionResult> Export(string scope="all",long? order=null,CancellationToken ct=default,bool board=false,string? from=null,string? to=null,bool activeOnly=false,string? jobStatus=null,string? search=null,string? vendor=null,bool assignedOnly=false)
     {
         var s=await repo.State(ct);if(board&&DispatchBoardSelection.Apply(s,from,to,activeOnly,jobStatus,search,vendor,assignedOnly) is {} error)return BadRequest(new{mensaje=error});var sheets=new List<MaterialIqExcel.Sheet>();
+        var approvedTickets=s["tickets"]!.AsArray().OfType<JsonObject>().Where(t=>DispatchWorkspaceRules.Text(t,"status")=="Approved").ToArray();
+        foreach(var project in s["projects"]!.AsArray().OfType<JsonObject>()){
+            var projectOrders=s["orders"]!.AsArray().OfType<JsonObject>().Where(o=>DispatchWorkspaceRules.Number(o,"projectId")==DispatchWorkspaceRules.Number(project,"id")).ToArray();
+            var orderIds=projectOrders.Select(o=>DispatchWorkspaceRules.Number(o,"id")).ToHashSet();
+            var tickets=approvedTickets.Where(t=>orderIds.Contains(DispatchWorkspaceRules.Number(t,"orderId"))).ToArray();
+            project["exportCode"]=DispatchWorkspaceRules.Text(project,"code") is {Length:>0} code?code:"PROJ-"+((long)DispatchWorkspaceRules.Number(project,"id")!.Value).ToString("D6");
+            project["ticketNumbers"]=string.Join(", ",tickets.Select(t=>DispatchWorkspaceRules.Text(t,"ticketNumber")));
+            var jobIds=tickets.Select(t=>DispatchWorkspaceRules.Number(t,"jobId")).ToHashSet();
+            project["driverNames"]=string.Join(", ",s["jobs"]!.AsArray().OfType<JsonObject>().Where(j=>jobIds.Contains(DispatchWorkspaceRules.Number(j,"id"))).Select(j=>DispatchWorkspaceRules.Text(j,"driverName")).Distinct());
+        }
+        foreach(var job in s["jobs"]!.AsArray().OfType<JsonObject>()){
+            var parent=s["orders"]!.AsArray().OfType<JsonObject>().FirstOrDefault(o=>DispatchWorkspaceRules.Number(o,"id")==DispatchWorkspaceRules.Number(job,"orderId"));
+            job["orderDate"]=parent==null?"":DispatchWorkspaceRules.Text(parent,"orderNo")+" / "+DispatchWorkspaceRules.Text(parent,"serviceDate");
+        }
+        foreach(var ticket in approvedTickets){var job=s["jobs"]!.AsArray().OfType<JsonObject>().FirstOrDefault(j=>DispatchWorkspaceRules.Number(j,"id")==DispatchWorkspaceRules.Number(ticket,"jobId"));ticket["driverName"]=job?["driverName"]?.DeepClone();ticket["orderDate"]=job?["orderDate"]?.DeepClone();}
+        s["tickets"]=new System.Text.Json.Nodes.JsonArray(approvedTickets.Select(t=>(System.Text.Json.Nodes.JsonNode)t.DeepClone()).ToArray());
         void Add(string title,string key,string[] fields,string[] headers){var rows=s[key]!.AsArray().OfType<JsonObject>().Where(x=>order==null||key=="orders"&&(long?)x["id"]==order||key!="orders"&&(long?)x["orderId"]==order).Select(x=>fields.Select(k=>JsonSerializer.SerializeToElement(x[k])).ToArray()).ToArray();sheets.Add(new(title,headers,rows));}
-        if(scope is "projects" or "all")Add("Projects","projects",["id","customer","name","status","orderCount","completedJobs","ticketCount","deliveredTons","customerRate","customerRateType","vendorRate","vendorRateType","driverRate","driverRateType"],["Project ID","Customer","Project","Status","Orders","Completed jobs","Tickets","Approved delivered tons","Customer rate USD","Customer rate type","Vendor rate USD","Vendor rate type","Driver rate USD","Internal driver rate type"]);
+        if(scope is "projects" or "all")Add("Projects","projects",["exportCode","customer","name","status","orderCount","completedJobs","ticketNumbers","driverNames","deliveredTons","customerRate","customerRateType","vendorRate","vendorRateType","driverRate","driverRateType"],["Project Code","Customer","Project","Status","Orders","Completed jobs","Ticket Number","Driver","Approved delivered tons","Customer rate USD","Customer rate type","Vendor rate USD","Vendor rate type","Driver rate USD","Internal driver rate type"]);
         if(scope!="projects"){
             if(scope!="jobs")Add("Orders","orders",["orderNo","customer","name","serviceDate","pickup","delivery","material","requestedLoads","requestedTons","approvedLoads","approvedTons","customerRate","customerRateType","vendorRate","vendorRateType","driverRate","driverRateType"],["Order","Customer","Project","Service date","Pickup","Delivery","Material","Requested loads","Requested tons","Approved loads","Approved tons","Customer rate USD","Customer rate type","Vendor rate USD","Vendor rate type","Driver rate USD","Internal driver rate type"]);
-            Add("Jobs","jobs",["id","orderId","driverName","vendor","truck","trailer","status","customerRateType","vendorRateType","driverRateType","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order ID","Driver","Vendor","Truck","Trailer","Status","Customer rate type","Vendor rate type","Internal driver rate type","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
-            if(scope!="jobs")Add("Tickets","tickets",["id","orderId","jobId","ticketNumber","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket ID","Order ID","Job ID","Ticket number","Load","Truck","Net tons","Status","Original photo","Captured at"]);
+            Add("Jobs","jobs",["id","orderDate","driverName","vendor","truck","trailer","status","customerRateType","vendorRateType","driverRateType","hours","approvedLoads","approvedTons","payable","receivable","margin","workApproved","payableApproved","receivableApproved"],["Job","Order / Date","Driver","Vendor","Truck","Trailer","Status","Customer rate type","Vendor rate type","Internal driver rate type","Net hours","Approved loads","Approved tons","Payable USD","Receivable USD","Margin USD","Job approved","Payable approved","Receivable approved"]);
+            if(scope!="jobs")Add("Tickets","tickets",["ticketNumber","orderDate","jobId","driverName","loadNo","truck","netTons","status","hasPhoto","createdAt"],["Ticket Number","Order / Date","Job ID","Driver","Load","Truck","Net tons","Status","Original photo","Captured at"]);
         }
-        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","jck-logo.jpg"),ct);
-        return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"JCK-Dispatch-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
+        var logo=await System.IO.File.ReadAllBytesAsync(Path.Combine(env.WebRootPath,"img","tervox-logo.png"),ct);
+        return File(MaterialIqExcel.Create(User.Usuario()?.Name??U(),DateTimeOffset.UtcNow,sheets,logo,"TERVOX"),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"TERVOX-Dispatch-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
     [HttpGet("stream")]public async Task Stream(CancellationToken ct)
     {

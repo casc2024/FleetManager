@@ -90,6 +90,7 @@ class DriverRepositoryImpl implements DriverRepository {
     final origin = Uri.parse(text(binding, 'origin'));
     final sessionsNow = await sessions();
     var after = 0;
+    final currentSessions = <String>{};
     while (true) {
       final page = await api.driverCall(
         origin,
@@ -114,6 +115,8 @@ class DriverRepositoryImpl implements DriverRepository {
         final sessionId = sha256
             .convert(utf8.encode('${link.origin}/${link.token}'))
             .toString();
+        currentSessions.add(sessionId);
+        await store.delete('assignment_withdrawn', sessionId);
         final previous = await store.read('assignment_index', id.toString());
         final eventId = text(row, 'eventId').isEmpty
             ? 'assignment-job:$id'
@@ -147,6 +150,16 @@ class DriverRepositoryImpl implements DriverRepository {
       if (page['hasMore'] != true) break;
       if (rows.isEmpty) {
         throw const AppFailure('The job pagination is not valid.');
+      }
+    }
+    // Reconcile only after every page succeeds; keep outbox/photos for review.
+    for (final entry in await store.list('assignment_index')) {
+      final sessionId = text(entry, 'sessionId');
+      if (entry['deviceId'] == binding['deviceId'] &&
+          !currentSessions.contains(sessionId)) {
+        await store.write('assignment_withdrawn', sessionId, {
+          'withdrawn': true,
+        });
       }
     }
   }
@@ -219,6 +232,12 @@ class DriverRepositoryImpl implements DriverRepository {
 
   @override
   Future<AssignedJob> load(DriverSession session) async {
+    if (await store.read('assignment_withdrawn', session.id) != null) {
+      throw const AppFailure(
+        'Dispatch removed this assignment. Pending items are kept for review.',
+        statusCode: 410,
+      );
+    }
     try {
       final snapshot = AssignedJob.fromJson(
         session.id,

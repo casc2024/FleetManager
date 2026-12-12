@@ -18,7 +18,7 @@ public sealed class DispatchTicketReportFilter
         bool Date(string? v)=>v==null||DateOnly.TryParseExact(v,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _);
         if(!Date(From)||!Date(To)||From!=null&&To!=null&&string.CompareOrdinal(From,To)>0)return "Enter a valid date range (From must not exceed To).";
         if(ProjectId is <=0||DriverId is <=0)return "Select a valid project or driver.";
-        if(Status!=null&&!new[]{"Captured","Flagged","Approved","Rejected"}.Contains(Status))return "Select a valid ticket status.";
+        if(Status!=null&&Status!="Approved")return "This report includes approved tickets only.";
         if(RateSide!="customer")return "This report uses the customer freight rate.";
         if(Search?.Length>200)return "Search is limited to 200 characters.";
         return null;
@@ -37,6 +37,7 @@ public static class DispatchTicketReport
         string First(string key,params JsonObject[] sources)=>sources.Select(s=>Text(s,key)).FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"";
         var zone=TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows()?"Central Standard Time":"America/Chicago");
         foreach(var ticket in state["tickets"]!.AsArray().OfType<JsonObject>()){
+            if(Text(ticket,"status")!="Approved")continue;
             if(!orders.TryGetValue((long)(Number(ticket,"orderId")??0),out var order))continue;
             projects.TryGetValue((long)(Number(order,"projectId")??0),out var project);project??=new();
             jobs.TryGetValue((long)(Number(ticket,"jobId")??0),out var job);job??=new();
@@ -55,14 +56,16 @@ public static class DispatchTicketReport
             JsonNode? requested=requestedQty==null?null:requestedUnit is "ton" or ""?JsonValue.Create(requestedQty):JsonValue.Create(requestedQty.Value.ToString("0.######",CultureInfo.InvariantCulture)+" "+requestedUnit);
             var row=new JsonObject{
                 ["ticketId"]=ticket["id"]?.DeepClone(),["jobId"]=ticket["jobId"]?.DeepClone(),["projectId"]=order["projectId"]?.DeepClone(),
-                ["project"]=First("name",project,order),["ticketNumber"]=Text(ticket,"ticketNumber"),["date"]=date,["order"]=Text(order,"orderNo"),
+                ["projectCode"]=Text(project,"code") is {Length:>0} code?code:Number(order,"projectId") is >0?"PROJ-"+((long)Number(order,"projectId")!.Value).ToString("D6"):"",
+                ["project"]=First("name",project,order),["ticketNumber"]=Text(ticket,"ticketNumber"),["date"]=date,["order"]=Text(order,"orderNo")+(DateOnly.TryParseExact(Text(order,"serviceDate"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var serviceDate)?" / "+serviceDate.ToString("MM/dd/yyyy",CultureInfo.InvariantCulture):""),
                 ["driver"]=First("driverName",frozen,job),["status"]=Text(ticket,"status"),["supplier"]=First("supplier",frozen,order,project),
-                ["material"]=First("material",frozen,capture,job,order),["pickup"]=First("pickup",frozen,job,order),["dropoff"]=First("delivery",frozen,job,order),
+                ["material"]=First("material",frozen,capture,job,order),["pickup"]=First("pickup",project,frozen,job,order),["dropoff"]=First("delivery",project,frozen,job,order),
                 ["quantity"]=tons,["unit"]="Tons",["carrier"]=First("vendor",frozen,job,order) is {} carrier&&carrier!=""?carrier:First("company",frozen) is {Length:>0} savedCompany?savedCompany:company,
                 ["truck"]=First("truck",ticket,frozen,job),["materialPerTon"]=materialUnit is "ton" or "tons"?Number(materialSource,"materialBuyPrice"):null,
                 ["transPerTon"]=basis=="ton"?rate:null,["transPerTrip"]=amount,["requested"]=requested,
                 ["approved"]=Text(ticket,"status")=="Approved"?tons:0m
             };
+            row["project"]=(Text(row,"projectCode")+" · "+Text(row,"project")).Trim(' ','·');
             if(!string.IsNullOrWhiteSpace(filter.Search)&&!Fields.Any(k=>Text(row,k).Contains(filter.Search.Trim(),StringComparison.OrdinalIgnoreCase)))continue;
             rows.Add(row);
         }

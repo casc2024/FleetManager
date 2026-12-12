@@ -10,7 +10,7 @@ namespace FleetManager.Services;
 // Runtime exporter: preserves the supplied 19-column layout, with native numeric/date cells.
 public static class DispatchTicketReportExcel
 {
-    public static byte[] Create(JsonArray rows)
+    public static byte[] Create(JsonArray rows,byte[]? logo=null,string user="",DateTimeOffset? now=null)
     {
         XNamespace s="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         using var stream=new MemoryStream();
@@ -18,8 +18,15 @@ public static class DispatchTicketReportExcel
             void Write(string name,string content){using var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false));writer.Write(content);}
             string Col(int n)=>((char)('A'+n)).ToString();
             XElement Text(int col,int row,string value,int style=0)=>new(s+"c",new XAttribute("r",Col(col)+row),new XAttribute("t","inlineStr"),new XAttribute("s",style),new XElement(s+"is",new XElement(s+"t",new XAttribute(XNamespace.Xml+"space","preserve"),value)));
-            var data=new XElement(s+"sheetData",new XElement(s+"row",new XAttribute("r",1),new XAttribute("ht",30),new XAttribute("customHeight",1),DispatchTicketReport.Headers.Select((h,i)=>Text(i,1,h,1))));
-            int n=2;foreach(var row in rows.OfType<JsonObject>()){
+            var approved=rows.OfType<JsonObject>().Where(row=>row["status"]?.ToString()=="Approved").ToArray();
+            var zone=TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows()?"Central Standard Time":"America/Chicago");
+            var stamp=TimeZoneInfo.ConvertTime(now??DateTimeOffset.UtcNow,zone).ToString("MM/dd/yyyy hh:mm tt",CultureInfo.InvariantCulture);
+            var data=new XElement(s+"sheetData",
+                new XElement(s+"row",new XAttribute("r",1),new XAttribute("ht",30),new XAttribute("customHeight",1),Text(2,1,"TERVOX · Approved Ticket Report",1)),
+                new XElement(s+"row",new XAttribute("r",2),new XAttribute("ht",20),new XAttribute("customHeight",1),Text(2,2,"Downloaded by: "+user)),
+                new XElement(s+"row",new XAttribute("r",3),new XAttribute("ht",20),new XAttribute("customHeight",1),Text(2,3,"Downloaded on: "+stamp+" (US Central Time)")),
+                new XElement(s+"row",new XAttribute("r",5),new XAttribute("ht",30),new XAttribute("customHeight",1),DispatchTicketReport.Headers.Select((h,i)=>Text(i,5,h,1))));
+            int n=6;foreach(var row in approved){
                 var cells=new XElement(s+"row",new XAttribute("r",n));
                 for(int i=0;i<DispatchTicketReport.Fields.Length;i++){
                     var value=row[DispatchTicketReport.Fields[i]];
@@ -31,13 +38,21 @@ public static class DispatchTicketReportExcel
                 }
                 data.Add(cells);n++;
             }
-            var widths=new[]{38,20,14,18,26,16,32,22,36,36,15,12,28,16,20,20,20,22,18};
-            var sheet=new XElement(s+"worksheet",new XElement(s+"dimension",new XAttribute("ref",$"A1:S{Math.Max(1,n-1)}")),
-                new XElement(s+"sheetViews",new XElement(s+"sheetView",new XAttribute("workbookViewId",0),new XElement(s+"pane",new XAttribute("ySplit",1),new XAttribute("topLeftCell","A2"),new XAttribute("activePane","bottomLeft"),new XAttribute("state","frozen")))),
+            var widths=new[]{55,20,14,34,26,16,32,22,36,36,15,12,28,16,20,20,20,22,18};
+            var sheet=new XElement(s+"worksheet",new XElement(s+"dimension",new XAttribute("ref",$"A1:S{Math.Max(5,n-1)}")),
+                new XElement(s+"sheetViews",new XElement(s+"sheetView",new XAttribute("workbookViewId",0),new XElement(s+"pane",new XAttribute("ySplit",5),new XAttribute("topLeftCell","A6"),new XAttribute("activePane","bottomLeft"),new XAttribute("state","frozen")))),
                 new XElement(s+"sheetFormatPr",new XAttribute("defaultRowHeight",15)),new XElement(s+"cols",widths.Select((w,i)=>new XElement(s+"col",new XAttribute("min",i+1),new XAttribute("max",i+1),new XAttribute("width",w),new XAttribute("customWidth",1)))),data,
-                new XElement(s+"autoFilter",new XAttribute("ref",$"A1:S{Math.Max(1,n-1)}")),new XElement(s+"pageMargins",new XAttribute("left",0.3),new XAttribute("right",0.3),new XAttribute("top",0.5),new XAttribute("bottom",0.5),new XAttribute("header",0.2),new XAttribute("footer",0.2)),new XElement(s+"pageSetup",new XAttribute("orientation","landscape"),new XAttribute("paperSize",3)));
+                new XElement(s+"autoFilter",new XAttribute("ref",$"A5:S{Math.Max(5,n-1)}")),new XElement(s+"mergeCells",new XAttribute("count",3),new XElement(s+"mergeCell",new XAttribute("ref","C1:S1")),new XElement(s+"mergeCell",new XAttribute("ref","C2:S2")),new XElement(s+"mergeCell",new XAttribute("ref","C3:S3"))),new XElement(s+"pageMargins",new XAttribute("left",0.3),new XAttribute("right",0.3),new XAttribute("top",0.5),new XAttribute("bottom",0.5),new XAttribute("header",0.2),new XAttribute("footer",0.2)),new XElement(s+"pageSetup",new XAttribute("orientation","landscape"),new XAttribute("paperSize",3)));
+            if(logo is {Length:>0}){
+                XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                sheet.Add(new XElement(s+"drawing",new XAttribute(r+"id","rId1")));
+                Write("xl/worksheets/_rels/sheet1.xml.rels","""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>""");
+                Write("xl/drawings/_rels/drawing1.xml.rels","""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/tervox.png"/></Relationships>""");
+                Write("xl/drawings/drawing1.xml","""<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>47625</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>47625</xdr:rowOff></xdr:from><xdr:ext cx="2190750" cy="730250"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="TERVOX logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>""");
+                using var image=zip.CreateEntry("xl/media/tervox.png").Open();image.Write(logo);
+            }
             Write("xl/worksheets/sheet1.xml",sheet.ToString(SaveOptions.DisableFormatting));
-            Write("[Content_Types].xml","""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
+            Write("[Content_Types].xml","""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
             Write("_rels/.rels","""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
             Write("xl/workbook.xml","""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Ticket Report" sheetId="1" r:id="rId1"/></sheets><calcPr calcMode="auto" fullCalcOnLoad="1"/></workbook>""");
             Write("xl/_rels/workbook.xml.rels","""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
