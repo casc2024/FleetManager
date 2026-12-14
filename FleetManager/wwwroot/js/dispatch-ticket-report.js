@@ -7,7 +7,7 @@
         if(action==='export')void this.download(b);else if(action==='reset'){this.filters={};this.page=1;this.loaded=false;this.paint();void this.load();}else if(action==='refresh')void this.load();else{this.page=Math.max(1,this.page+Number(action));this.paint();}
       });
     }
-    query(){return new URLSearchParams(this.filters).toString();}
+    query(filters=this.filters){return new URLSearchParams(filters).toString();}
     view(){return '<section class="ticket-report" id="ticket-report" aria-label="Ticket detail report"></section>';}
     paint(){const root=document.querySelector('#ticket-report');if(!root)return;const {esc,num,usd,date}=this,filters=this.filters,state=this.state();
       const options=(rows,key,label)=>'<option value="">All</option>'+rows.map(r=>`<option value="${r.id}" ${String(filters[key])===String(r.id)?'selected':''}>${esc(r[label])}</option>`).join('');
@@ -24,6 +24,6 @@
         <div class="pagination"><button type="button" data-ticket-report="-1" ${this.page<=1?'disabled':''}>‹ Previous</button><span>Page ${this.page} of ${pages} · ${total} tickets · 25 per page</span><button type="button" data-ticket-report="1" ${this.page>=pages?'disabled':''}>Next ›</button></div>`;
     }
     async load(){const sequence=++this.sequence;this.loading=true;this.error='';this.paint();try{const data=await this.request('reports/tickets?'+this.query());if(sequence!==this.sequence)return;this.rows=data.rows;this.totals=data.totals;this.headers=data.headers;this.fields=data.fields;this.loaded=true;}catch(e){if(sequence!==this.sequence)return;this.rows=[];this.loaded=false;this.error=e.message;}finally{if(sequence===this.sequence){this.loading=false;this.paint();}}}
-    async download(button){button.disabled=true;try{const response=await fetch('/api/dispatch/workspace/reports/tickets/excel?'+this.query(),{credentials:'same-origin',cache:'no-store'});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.mensaje||'Report download failed. Please sign in or retry.');}if(!response.headers.get('content-type')?.includes('spreadsheetml'))throw new Error('The server did not return an Excel file. Please sign in and retry.');const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='TERVOX-Ticket-Report.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){this.notice(e.message,true);}finally{button.disabled=false;}}
+    async download(button,filters=this.filters){button.disabled=true;try{const response=await fetch('/api/dispatch/workspace/reports/tickets/excel?'+this.query(filters),{credentials:'same-origin',cache:'no-store'});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.mensaje||'Report download failed. Please sign in or retry.');}if(!response.headers.get('content-type')?.includes('spreadsheetml'))throw new Error('The server did not return an Excel file. Please sign in and retry.');const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='TERVOX-Ticket-Report.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){this.notice(e.message,true);}finally{button.disabled=false;}}
   };
 })();

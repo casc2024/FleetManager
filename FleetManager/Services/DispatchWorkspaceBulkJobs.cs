@@ -19,9 +19,10 @@ public partial class DispatchWorkspaceRepository
         foreach(var target in req.Jobs){
             var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",target.Id))).OfType<JsonObject>().FirstOrDefault();
             if(before==null||Id(before,"revision")!=target.Revision)return Resultado.Mal("A selected job changed. Refresh and select the jobs again. No changes were saved.");
-            if(Text(before,"orderStatus") is "Completed" or "Cancelled")return Resultado.Mal("Closed orders cannot be changed by a bulk action.");
-            if(req.Action is "cancel" or "unassign"){
-                if(Text(before,"status") is not ("Unassigned" or "Assigned" or "Sent" or "Accepted" or "Declined")||Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0)return Resultado.Mal("Started, completed or ticketed jobs cannot be cancelled or unassigned in bulk. No changes were saved.");
+            if(req.Action!="cancel"&&Text(before,"orderStatus") is ("Completed" or "Cancelled"))return Resultado.Mal("Closed orders cannot be changed by a bulk action.");
+            if(req.Action=="cancel"&&Text(before,"status")=="Cancelled")continue;
+            if(req.Action=="unassign"){
+                if(Text(before,"status") is not ("Unassigned" or "Assigned" or "Sent" or "Accepted" or "Declined")||Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0)return Resultado.Mal("Started, completed or ticketed jobs cannot be unassigned in bulk. No changes were saved.");
             }
             if(req.Action=="edit"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0))return Resultado.Mal("Executed or ticketed jobs cannot have planning, equipment or rates overwritten in bulk.");
             var patch=req.Action=="edit"?(JsonObject)req.Data!.DeepClone():new JsonObject{["status"]=req.Action=="unassign"?"Unassigned":"Cancelled"};

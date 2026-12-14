@@ -12,15 +12,17 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",id))).OfType<JsonObject>().FirstOrDefault();
         if(before==null||Id(before,"revision")!=req.Revision)return Resultado.Mal("Job changed. Refresh before changing status.");
-        var current=Text(before,"status");
+        var current=Text(before,"status");if(current=="Cancelled"&&next=="Cancelled")return Resultado.Bien("Job is already cancelled.");
         var allowed=next switch{
             "Accepted" or "Declined"=>current=="Sent",
-            "Unassigned" or "Cancelled"=>new[]{"Unassigned","Assigned","Sent","Accepted","Declined"}.Contains(current),
+            "Unassigned"=>new[]{"Unassigned","Assigned","Sent","Accepted","Declined"}.Contains(current),
+            "Cancelled"=>JobStatuses.Contains(current),
             "Completed"=>current is "In progress" or "In Transit",
             _=>false};
-        if(!allowed||Text(before,"orderStatus") is "Completed" or "Cancelled")return Resultado.Mal("This transition is not permitted. Use SEND before acceptance; completed and cancelled work cannot be reopened here.");
-        if(next is "Unassigned" or "Cancelled"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",id))>0))return Resultado.Mal("Started or ticketed jobs require an audited correction, not ordinary unassignment.");
+        if(!allowed||next!="Cancelled"&&Text(before,"orderStatus") is ("Completed" or "Cancelled"))return Resultado.Mal("This transition is not permitted. Use SEND before acceptance; completed and cancelled work cannot be reopened here.");
+        if(next=="Unassigned"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",id))>0))return Resultado.Mal("Started or ticketed jobs require an audited correction, not ordinary unassignment.");
         var patch=new JsonObject{["status"]=next,["transitionReason"]=reason};
+        if(next=="Cancelled"){patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;}
         if(next=="Unassigned"){patch["driverId"]=null;patch["truck"]="";patch["trailer"]="";patch["releasedAt"]=null;patch["releasedBy"]=null;}
         if(next=="Completed")patch["endAt"]=DateTimeOffset.UtcNow.ToString("O");
         var after=Merge("job",before,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);

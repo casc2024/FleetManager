@@ -152,7 +152,7 @@ public partial class DispatchWorkspaceRepository
         await SaveZones(cn,tx,id,before,after,user,ct);
         await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
     }
-    public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct,bool sendImmediately=false)
+    public async Task<Resultado> SaveJob(long orderId,WorkspaceCommand req,string user,string? ip,CancellationToken ct)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         if(req.Data["customerRateCard"]!=null||req.Data["vendorRateCard"]!=null)return Resultado.Mal("Rate cards are inherited from the saved order; edit job rates to override them.");
@@ -186,11 +186,6 @@ public partial class DispatchWorkspaceRepository
         if(Flag(after,"payableApproved")&&(Flag(after,"vendorRatePending")||Flag(after,"driverRatePending")))return Resultado.Mal("Confirm vendor and driver rates before approving payables.");
         if(Flag(after,"workApproved")&&HasHourlyRate(after)&&Hours(after)==null)return Resultado.Mal("Record verified working times before approving an hourly job.");
         if((Flag(after,"payableApproved")||Flag(after,"receivableApproved"))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j AND status IN('Captured','Flagged')",ct,("j",req.Id??0))>0)return Resultado.Mal("Review all pending or flagged loads before approving billing.");
-        if(sendImmediately&&Text(after,"status")=="Assigned"){
-            if(Number(after,"plannedLoads")==0&&Text(after,"orderUnit")!="hour")return Resultado.Mal("A reserve room with zero loads cannot be assigned to the driver app.");
-            if(new[]{"pickup","delivery","material","scheduledStart"}.Any(k=>string.IsNullOrWhiteSpace(Text(after,k))&&string.IsNullOrWhiteSpace(Text(order,k))))return Resultado.Mal("Complete pickup, drop-off, material and start time before assigning to the driver app.");
-            after["status"]="Sent";after["releasedAt"]=DateTimeOffset.UtcNow.ToString("O");after["releasedBy"]=user;after["releaseVersion"]=(before==null?0:Id(before,"revision"))+1;
-        }
         var sql=before==null?"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,@d,@token,@data::jsonb,@u,@u) RETURNING id_job":
             "UPDATE dispatch.job SET id_driver=@d,data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@id RETURNING id_job";
         var id=await Scalar(cn,tx,sql,ct,("o",orderId),("d",driver),("token",Guid.NewGuid().ToString("N")),("data",after.ToJsonString()),("u",user),("id",before==null?0:Id(before)));

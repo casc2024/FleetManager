@@ -19,7 +19,7 @@ public sealed class StripeBillingService
         string V(string env,string name)=>Environment.GetEnvironmentVariable(env)??cfg["Stripe:"+name]??"";
         key=V("STRIPE_SECRET_KEY","SecretKey");webhook=V("STRIPE_WEBHOOK_SECRET","WebhookSecret");price=V("STRIPE_PRICE_ID","PriceId");installation=V("STRIPE_INSTALLATION_ID","InstallationId");baseUrl=V("STRIPE_PUBLIC_BASE_URL","PublicBaseUrl").TrimEnd('/');
     }
-    public bool Configured=>(key.StartsWith("sk_test_")||key.StartsWith("sk_live_")||key.StartsWith("rk_test_")||key.StartsWith("rk_live_"))&&webhook.StartsWith("whsec_")&&price.StartsWith("price_")&&installation.Length is >=8 and <=100&&installation.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')&&Uri.TryCreate(baseUrl,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.UserInfo==""&&u.AbsolutePath=="/"&&u.Query==""&&u.Fragment=="";
+    public bool Configured=>(key.StartsWith("sk_test_")||key.StartsWith("sk_live_")||key.StartsWith("rk_test_")||key.StartsWith("rk_live_"))&&webhook.StartsWith("whsec_")&&price.StartsWith("price_")&&installation.Length is >=8 and <=100&&installation.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')&&Uri.TryCreate(baseUrl,UriKind.Absolute,out var u)&&(u.Scheme=="https"||(!Live&&u.Scheme=="http"&&u.IsLoopback))&&u.UserInfo==""&&u.AbsolutePath=="/"&&u.Query==""&&u.Fragment=="";
     bool Live=>key.StartsWith("sk_live_")||key.StartsWith("rk_live_");
     static bool Closed(string status)=>status is "inactive" or "canceled" or "incomplete_expired";
     void Require(){if(!Configured)throw new BillingUnavailableException("Stripe billing is not configured on this server. Contact the service administrator.");}

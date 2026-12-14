@@ -26,7 +26,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
-    [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct,true));
+    [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
@@ -149,6 +149,9 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     }
     [HttpGet("export")]public async Task<IActionResult> Export(string scope="all",long? order=null,CancellationToken ct=default,bool board=false,string? from=null,string? to=null,bool activeOnly=false,string? jobStatus=null,string? search=null,string? vendor=null,bool assignedOnly=false)
     {
+        // General downloads use the same approved, one-ticket-per-row report as Reports.
+        // Board and order-scoped operational workbooks keep their explicit scope.
+        if(!board&&order==null&&(scope=="projects"||scope=="all"))return await TicketReportExcel(new(){From=from,To=to,Search=search},ct);
         var s=await repo.State(ct);if(board&&DispatchBoardSelection.Apply(s,from,to,activeOnly,jobStatus,search,vendor,assignedOnly) is {} error)return BadRequest(new{mensaje=error});var sheets=new List<MaterialIqExcel.Sheet>();
         var approvedTickets=s["tickets"]!.AsArray().OfType<JsonObject>().Where(t=>DispatchWorkspaceRules.Text(t,"status")=="Approved").ToArray();
         foreach(var project in s["projects"]!.AsArray().OfType<JsonObject>()){

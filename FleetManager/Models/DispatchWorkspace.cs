@@ -79,7 +79,7 @@ public static class DispatchWorkspaceRules
         foreach(var k in new[]{"workApproved","payableApproved","receivableApproved"})if(d[k]!=null&&(d[k] is not JsonValue v||!v.TryGetValue<bool>(out _)))return "Invalid approval value.";
         if(kind!="project"&&Text(d,"scheduledStart")!=""&&!TimeOnly.TryParseExact(Text(d,"scheduledStart"),"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))return "Enter a valid scheduled start time (HH:mm).";
         foreach(var key in new[]{"plannedLoads","requestedQuantity","pauseMinutes"})if(d[key]!=null&&(Number(d,key) is not {} n||n<0||n>1_000_000_000||key=="plannedLoads"&&(n>10000||n!=decimal.Truncate(n))))return "Invalid "+key+".";
-        if(kind=="job"&&Text(d,"status")!="Unassigned"&&Number(d,"driverId") is not >0)return "Select an active driver.";
+        if(kind=="job"&&Text(d,"status") is not ("Unassigned" or "Cancelled")&&Number(d,"driverId") is not >0)return "Select an active driver.";
         var start=ParseTime(d,"startAt");var end=ParseTime(d,"endAt");
         if(end!=null&&start==null)return "Record a start time before an end time.";
         if(start!=null&&end!=null&&(end<start||(end-start).Value.TotalMinutes<(double)(Number(d,"breakMinutes")??0)))return "End time and breaks must fit the recorded working interval.";

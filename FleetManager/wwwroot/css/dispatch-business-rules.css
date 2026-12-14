@@ -22,3 +22,5 @@
 .tervox-cockpit [data-job-row] .job-approved-billing{border-top:1px solid #c4dce9;padding-top:5px;margin-top:6px;font-weight:600}.tervox-cockpit [data-job-row] .job-approved-receivable{color:#248048}.tervox-cockpit [data-job-row] .job-approved-payable{color:#315a78}
 
 .approval-issue-filters{display:flex;gap:5px;flex-wrap:wrap;align-self:flex-end}.approval-issue-filters button[aria-pressed="true"]{background:#235b88;color:white}.toolbar:has(.approval-issue-filters) .date-input{min-width:225px}
+
+.dispatch-driver-dragging [data-board-driver]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
