@@ -13,6 +13,8 @@ public partial class DispatchWorkspaceRepository
             ["projects"]=await Rows(cn,tx,ProjectSelect,ct),["orders"]=await Rows(cn,tx,OrderSelect,ct),
             ["jobs"]=await Rows(cn,tx,JobSelect,ct),["tickets"]=await Rows(cn,tx,TicketSelect+" WHERE t.status='Approved'",ct)
         };
+        if(await Scalar(cn,tx,"SELECT CASE WHEN to_regclass('seguridad.app_user') IS NOT NULL THEN 1 ELSE 0 END",ct)>0)
+            state["users"]=await Rows(cn,tx,"SELECT jsonb_build_object('username',username,'name',trim(concat_ws(' ',first_name,last_name))) FROM seguridad.app_user",ct);
         var company=await ReadCompany(cn,tx,ct);await tx.CommitAsync(ct);
         return DispatchTicketReport.Build(state,filter,Text(company,"company"));
     }

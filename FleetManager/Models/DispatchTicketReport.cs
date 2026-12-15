@@ -27,12 +27,14 @@ public sealed class DispatchTicketReportFilter
 
 public static class DispatchTicketReport
 {
-    public static readonly string[] Headers=["Project","Ticket Number","Date","Order","Driver","Status","Supplier","Material","Pickup","Drop Off","Quantity","Unit","Carrier","Truck #","Material Per Ton","Trans Per Ton","Trans per Trip","Requested","Approved"];
-    public static readonly string[] Fields=["project","ticketNumber","date","order","driver","status","supplier","material","pickup","dropoff","quantity","unit","carrier","truck","materialPerTon","transPerTon","transPerTrip","requested","approved"];
+    public static readonly string[] Headers=["Project","Ticket Number","Date","Order","Driver","Status","Supplier","Material","Pickup","Drop Off","Quantity","Unit","Carrier","Truck #","Trans Per Ton","Trans per Trip","Requested","Approved"];
+    public static readonly string[] Fields=["project","ticketNumber","date","order","driver","status","supplier","material","pickup","dropoff","quantity","unit","carrier","truck","transPerTon","transPerTrip","requested","approved"];
     public static JsonArray Build(JsonObject state,DispatchTicketReportFilter filter,string company)
     {
         if(filter.Validate() is {} error)throw new ArgumentException(error);
         Dictionary<long,JsonObject> Index(string key)=>state[key]!.AsArray().OfType<JsonObject>().ToDictionary(x=>(long)(Number(x,"id")??0));
+        var users=(state["users"] as JsonArray??new()).OfType<JsonObject>().Where(u=>Text(u,"username")!="").ToDictionary(u=>Text(u,"username"),u=>Text(u,"name"),StringComparer.OrdinalIgnoreCase);
+        string Person(string value)=>users.TryGetValue(value,out var name)&&name!=""?name:value;
         var projects=Index("projects");var orders=Index("orders");var jobs=Index("jobs");var rows=new List<JsonObject>();
         string First(string key,params JsonObject[] sources)=>sources.Select(s=>Text(s,key)).FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"";
         var zone=TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows()?"Central Standard Time":"America/Chicago");
@@ -50,20 +52,16 @@ public static class DispatchTicketReport
             var key=filter.RateSide+"Rate";var rateSource=rates.ContainsKey(key)?rates:job.ContainsKey(key)?job:order;
             var basis=RateBasis(rateSource,key);var rate=Flag(job,key+"Pending")&&!rates.ContainsKey(key)?null:Number(rateSource,key);
             var tons=Number(ticket,"netTons");var amount=rate==null||basis=="ton"&&tons==null?null:Charge(basis,rate.Value,tons??0,1,null);
-            var materialSource=frozen.ContainsKey("materialBuyPrice")?frozen:order;
-            var materialUnit=First("materialUnit",materialSource,order).ToLowerInvariant();
-            var requestedUnit=First("orderUnit",frozen,job,order);var requestedQty=Number(frozen,"requestedQuantity")??Number(job,"requestedQuantity")??Number(frozen,"requestedLoads")??Number(job,"requestedLoads");if(requestedUnit==""&&requestedQty!=null)requestedUnit="load";
-            JsonNode? requested=requestedQty==null?null:requestedUnit is "ton" or ""?JsonValue.Create(requestedQty):JsonValue.Create(requestedQty.Value.ToString("0.######",CultureInfo.InvariantCulture)+" "+requestedUnit);
             var row=new JsonObject{
                 ["ticketId"]=ticket["id"]?.DeepClone(),["jobId"]=ticket["jobId"]?.DeepClone(),["projectId"]=order["projectId"]?.DeepClone(),
                 ["projectCode"]=Text(project,"code") is {Length:>0} code?code:Number(order,"projectId") is >0?"PROJ-"+((long)Number(order,"projectId")!.Value).ToString("D6"):"",
                 ["project"]=First("name",project,order),["ticketNumber"]=Text(ticket,"ticketNumber"),["date"]=date,["order"]=Text(order,"orderNo")+(DateOnly.TryParseExact(Text(order,"serviceDate"),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var serviceDate)?" / "+serviceDate.ToString("MM/dd/yyyy",CultureInfo.InvariantCulture):""),
-                ["driver"]=First("driverName",frozen,job),["status"]=Text(ticket,"status"),["supplier"]=First("supplier",frozen,order,project),
+                ["driver"]=First("driverName",frozen,job),["status"]=Text(ticket,"status"),["supplier"]=First("supplier",frozen,order,project) is {Length:>0} supplier?supplier:Text(project,"vendor"),
                 ["material"]=First("material",frozen,capture,job,order),["pickup"]=First("pickup",project,frozen,job,order),["dropoff"]=First("delivery",project,frozen,job,order),
                 ["quantity"]=tons,["unit"]="Tons",["carrier"]=First("vendor",frozen,job,order) is {} carrier&&carrier!=""?carrier:First("company",frozen) is {Length:>0} savedCompany?savedCompany:company,
-                ["truck"]=First("truck",ticket,frozen,job),["materialPerTon"]=materialUnit is "ton" or "tons"?Number(materialSource,"materialBuyPrice"):null,
-                ["transPerTon"]=basis=="ton"?rate:null,["transPerTrip"]=amount,["requested"]=requested,
-                ["approved"]=Text(ticket,"status")=="Approved"?tons:0m
+                ["truck"]=First("truck",ticket,frozen,job),
+                ["transPerTon"]=basis=="ton"?rate:null,["transPerTrip"]=amount,["requested"]=Person(First("requestor",order,project)),
+                ["approved"]=Text(review,"verifiedName") is {Length:>0} verifiedName?verifiedName:Person(Text(review,"verifiedBy"))
             };
             row["project"]=(Text(row,"projectCode")+" · "+Text(row,"project")).Trim(' ','·');
             if(!string.IsNullOrWhiteSpace(filter.Search)&&!Fields.Any(k=>Text(row,k).Contains(filter.Search.Trim(),StringComparison.OrdinalIgnoreCase)))continue;

@@ -7,10 +7,10 @@ using FleetManager.Models;
 
 namespace FleetManager.Services;
 
-// Runtime exporter: preserves the supplied 19-column layout, with native numeric/date cells.
+// Runtime exporter: preserves the supplied 18-column layout, with native numeric/date cells.
 public static class DispatchTicketReportExcel
 {
-    public static byte[] Create(JsonArray rows,byte[]? logo=null,string user="",DateTimeOffset? now=null)
+    public static byte[] Create(JsonArray rows,byte[]? logo=null,string user="",DateTimeOffset? now=null,DispatchTicketReportFilter? filter=null)
     {
         XNamespace s="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         using var stream=new MemoryStream();
@@ -21,10 +21,12 @@ public static class DispatchTicketReportExcel
             var approved=rows.OfType<JsonObject>().Where(row=>row["status"]?.ToString()=="Approved").ToArray();
             var zone=TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows()?"Central Standard Time":"America/Chicago");
             var stamp=TimeZoneInfo.ConvertTime(now??DateTimeOffset.UtcNow,zone).ToString("MM/dd/yyyy hh:mm tt",CultureInfo.InvariantCulture);
+            var range=filter?.From==null&&filter?.To==null?"Ticket dates: All dates":"Ticket dates: "+(filter?.From??"Beginning")+" to "+(filter?.To??"Latest");
             var data=new XElement(s+"sheetData",
                 new XElement(s+"row",new XAttribute("r",1),new XAttribute("ht",30),new XAttribute("customHeight",1),Text(2,1,"TERVOX · Approved Ticket Report",1)),
                 new XElement(s+"row",new XAttribute("r",2),new XAttribute("ht",20),new XAttribute("customHeight",1),Text(2,2,"Downloaded by: "+user)),
                 new XElement(s+"row",new XAttribute("r",3),new XAttribute("ht",20),new XAttribute("customHeight",1),Text(2,3,"Downloaded on: "+stamp+" (US Central Time)")),
+                new XElement(s+"row",new XAttribute("r",4),Text(2,4,range)),
                 new XElement(s+"row",new XAttribute("r",5),new XAttribute("ht",30),new XAttribute("customHeight",1),DispatchTicketReport.Headers.Select((h,i)=>Text(i,5,h,1))));
             int n=6;foreach(var row in approved){
                 var cells=new XElement(s+"row",new XAttribute("r",n),new XAttribute("ht",30),new XAttribute("customHeight",1));
@@ -33,16 +35,16 @@ public static class DispatchTicketReportExcel
                     if(i==2&&DateOnly.TryParseExact(value?.ToString(),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))
                         cells.Add(new XElement(s+"c",new XAttribute("r",Col(i)+n),new XAttribute("s",2),new XElement(s+"v",date.ToDateTime(TimeOnly.MinValue).ToOADate().ToString(CultureInfo.InvariantCulture))));
                     else if(value is JsonValue v&&v.GetValueKind()==System.Text.Json.JsonValueKind.Number)
-                        cells.Add(new XElement(s+"c",new XAttribute("r",Col(i)+n),new XAttribute("s",i is >=14 and <=16?4:3),new XElement(s+"v",v.ToJsonString())));
+                        cells.Add(new XElement(s+"c",new XAttribute("r",Col(i)+n),new XAttribute("s",i is >=14 and <=15?4:3),new XElement(s+"v",v.ToJsonString())));
                     else cells.Add(Text(i,n,value?.ToString()??""));
                 }
                 data.Add(cells);n++;
             }
-            var widths=new[]{55,20,14,34,26,16,32,22,36,36,15,12,28,16,20,20,20,22,18};
-            var sheet=new XElement(s+"worksheet",new XElement(s+"dimension",new XAttribute("ref",$"A1:S{Math.Max(5,n-1)}")),
+            var widths=new[]{55,20,14,34,26,16,32,22,36,36,15,12,28,16,20,20,28,28};
+            var sheet=new XElement(s+"worksheet",new XElement(s+"dimension",new XAttribute("ref",$"A1:R{Math.Max(5,n-1)}")),
                 new XElement(s+"sheetViews",new XElement(s+"sheetView",new XAttribute("workbookViewId",0),new XElement(s+"pane",new XAttribute("ySplit",5),new XAttribute("topLeftCell","A6"),new XAttribute("activePane","bottomLeft"),new XAttribute("state","frozen")))),
                 new XElement(s+"sheetFormatPr",new XAttribute("defaultRowHeight",15)),new XElement(s+"cols",widths.Select((w,i)=>new XElement(s+"col",new XAttribute("min",i+1),new XAttribute("max",i+1),new XAttribute("width",w),new XAttribute("customWidth",1)))),data,
-                new XElement(s+"autoFilter",new XAttribute("ref",$"A5:S{Math.Max(5,n-1)}")),new XElement(s+"mergeCells",new XAttribute("count",3),new XElement(s+"mergeCell",new XAttribute("ref","C1:S1")),new XElement(s+"mergeCell",new XAttribute("ref","C2:S2")),new XElement(s+"mergeCell",new XAttribute("ref","C3:S3"))),new XElement(s+"pageMargins",new XAttribute("left",0.3),new XAttribute("right",0.3),new XAttribute("top",0.5),new XAttribute("bottom",0.5),new XAttribute("header",0.2),new XAttribute("footer",0.2)),new XElement(s+"pageSetup",new XAttribute("orientation","landscape"),new XAttribute("paperSize",3)));
+                new XElement(s+"autoFilter",new XAttribute("ref",$"A5:R{Math.Max(5,n-1)}")),new XElement(s+"mergeCells",new XAttribute("count",3),new XElement(s+"mergeCell",new XAttribute("ref","C1:R1")),new XElement(s+"mergeCell",new XAttribute("ref","C2:R2")),new XElement(s+"mergeCell",new XAttribute("ref","C3:R3"))),new XElement(s+"pageMargins",new XAttribute("left",0.3),new XAttribute("right",0.3),new XAttribute("top",0.5),new XAttribute("bottom",0.5),new XAttribute("header",0.2),new XAttribute("footer",0.2)),new XElement(s+"pageSetup",new XAttribute("orientation","landscape"),new XAttribute("paperSize",3)));
             if(logo is {Length:>0}){
                 XNamespace r="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
                 sheet.Add(new XElement(s+"drawing",new XAttribute(r+"id","rId1")));

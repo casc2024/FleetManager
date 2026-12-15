@@ -12,14 +12,21 @@ public sealed class BillingUnavailableException(string message):Exception(messag
 
 public sealed class StripeBillingService
 {
-    readonly string connection,key,webhook,price,installation,baseUrl;
+    readonly string connection,key,webhook,price,installation,baseUrl,planInterval;
+    readonly decimal planAmount;
+    readonly int planIntervalCount;
     readonly IHttpClientFactory factory;
     public StripeBillingService(IConfiguration cfg,IHttpClientFactory factory){
         this.factory=factory;connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);
         string V(string env,string name)=>Environment.GetEnvironmentVariable(env)??cfg["Stripe:"+name]??"";
         key=V("STRIPE_SECRET_KEY","SecretKey");webhook=V("STRIPE_WEBHOOK_SECRET","WebhookSecret");price=V("STRIPE_PRICE_ID","PriceId");installation=V("STRIPE_INSTALLATION_ID","InstallationId");baseUrl=V("STRIPE_PUBLIC_BASE_URL","PublicBaseUrl").TrimEnd('/');
+        var amount=V("STRIPE_AMOUNT","Amount");var interval=V("STRIPE_INTERVAL","Interval");var count=V("STRIPE_INTERVAL_COUNT","IntervalCount");
+        planAmount=amount==""?500:decimal.TryParse(amount,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var a)?a:0;
+        planInterval=interval==""?"month":interval;
+        planIntervalCount=count==""?1:int.TryParse(count,NumberStyles.None,CultureInfo.InvariantCulture,out var n)?n:0;
+
     }
-    public bool Configured=>(key.StartsWith("sk_test_")||key.StartsWith("sk_live_")||key.StartsWith("rk_test_")||key.StartsWith("rk_live_"))&&webhook.StartsWith("whsec_")&&price.StartsWith("price_")&&installation.Length is >=8 and <=100&&installation.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')&&Uri.TryCreate(baseUrl,UriKind.Absolute,out var u)&&(u.Scheme=="https"||(!Live&&u.Scheme=="http"&&u.IsLoopback))&&u.UserInfo==""&&u.AbsolutePath=="/"&&u.Query==""&&u.Fragment=="";
+    public bool Configured=>planAmount>0&&planAmount<=999999.99m&&decimal.Round(planAmount,2)==planAmount&&planInterval is ("day" or "week" or "month" or "year")&&planIntervalCount is >=1 and <=365&&(key.StartsWith("sk_test_")||key.StartsWith("sk_live_")||key.StartsWith("rk_test_")||key.StartsWith("rk_live_"))&&webhook.StartsWith("whsec_")&&price.StartsWith("price_")&&installation.Length is >=8 and <=100&&installation.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')&&Uri.TryCreate(baseUrl,UriKind.Absolute,out var u)&&(u.Scheme=="https"||(!Live&&u.Scheme=="http"&&u.IsLoopback))&&u.UserInfo==""&&u.AbsolutePath=="/"&&u.Query==""&&u.Fragment=="";
     bool Live=>key.StartsWith("sk_live_")||key.StartsWith("rk_live_");
     static bool Closed(string status)=>status is "inactive" or "canceled" or "incomplete_expired";
     void Require(){if(!Configured)throw new BillingUnavailableException("Stripe billing is not configured on this server. Contact the service administrator.");}
@@ -39,7 +46,7 @@ public sealed class StripeBillingService
         row["updatedAt"]=DateTimeOffset.UtcNow.ToString("O");row["updatedBy"]=actor;
         await Exec(cn,tx,"UPDATE dispatch.service_subscription SET data=@d::jsonb,updated_at=now() WHERE id=@mode",("mode",Live?2:1),("d",row.ToJsonString()));
     }
-    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=500,["currency"]="USD",["interval"]="month",["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!=""};
+    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=planAmount,["currency"]="USD",["interval"]=planInterval,["intervalCount"]=planIntervalCount,["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!=""};
     public Task<JsonObject> Status(CancellationToken ct)=>!Configured?Task.FromResult(View(new(){["status"]="not_configured"})):Use((_,_,r,_)=>Task.FromResult(View(r)),ct);
     static string Id(JsonNode? node)=>node is JsonObject o?Text(o,"id"):node?.ToString()??"";
     static string SafeId(string value){if(value.Length is <3 or >200||value.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'))throw new BillingUnavailableException("Stripe returned an invalid identifier.");return Uri.EscapeDataString(value);}
@@ -53,7 +60,7 @@ public sealed class StripeBillingService
         if(!response.IsSuccessStatusCode)throw new BillingUnavailableException("Stripe could not complete the request. Check billing configuration or retry shortly.");
         return JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token))?.AsObject()??throw new BillingUnavailableException("Stripe returned an invalid response.");
     }
-    public static bool ValidPrice(JsonObject p)=>Flag(p,"active")&&Number(p,"unit_amount")==50000&&Text(p,"currency")=="usd"&&Text(p,"type")=="recurring"&&p["recurring"] is JsonObject r&&Text(r,"interval")=="month"&&Number(r,"interval_count")==1;
+    public static bool ValidPrice(JsonObject p,decimal amount=500,string interval="month",int intervalCount=1)=>Flag(p,"active")&&Number(p,"unit_amount")==amount*100&&Text(p,"currency")=="usd"&&Text(p,"type")=="recurring"&&p["recurring"] is JsonObject r&&Text(r,"interval")==interval&&Number(r,"interval_count")==intervalCount;
     static string Hosted(JsonObject value,string host){var url=Text(value,"url");if(!Uri.TryCreate(url,UriKind.Absolute,out var u)||u.Scheme!="https"||u.Host!=host||u.UserInfo!=""||!u.IsDefaultPort)throw new BillingUnavailableException("Stripe did not return a secure payment page.");return url;}
     async Task<bool> Apply(JsonObject state,JsonObject sub,CancellationToken ct){
         if(sub["metadata"] is not JsonObject metadata||Text(metadata,"tervox_installation")!=installation)return false;
@@ -94,10 +101,14 @@ public sealed class StripeBillingService
         return await Use(async(cn,tx,row,token)=>{
             await Refresh(row,token);
             if(!Closed(Text(row,"status"))&&Text(row,"status")!="checkout_pending")throw new BillingUnavailableException("This installation already has a subscription. Use Manage subscription to update its payment method or cancel it.");
+            if(Text(row,"checkout")!=""&&Text(row,"status")=="checkout_pending"&&Text(row,"checkoutPrice")!=price){
+                await Stripe("checkout/sessions/"+SafeId(Text(row,"checkout"))+"/expire",token,new());
+                row["checkout"]=null;row["status"]="inactive";row["generation"]=Guid.NewGuid().ToString("N");await Save(cn,tx,row,actor);
+            }
             if(Text(row,"checkout")!=""&&Text(row,"status")=="checkout_pending")return new JsonObject{["url"]=Hosted(await Stripe("checkout/sessions/"+SafeId(Text(row,"checkout")),token),"checkout.stripe.com")};
-            var configuredPrice=await Stripe("prices/"+SafeId(price),token);if(!ValidPrice(configuredPrice)||Flag(configuredPrice,"livemode")!=Live)throw new BillingUnavailableException("Configure an active Stripe recurring price of exactly USD 500 per month (quantity 1).");
+            var configuredPrice=await Stripe("prices/"+SafeId(price),token);if(!ValidPrice(configuredPrice,planAmount,planInterval,planIntervalCount)||Flag(configuredPrice,"livemode")!=Live)throw new BillingUnavailableException("The Stripe price must match the configured USD amount, recurring interval and interval count (quantity 1).");
             var session=await Stripe("checkout/sessions",token,new(){["mode"]="subscription",["payment_method_types[0]"]="card",["customer"]=Text(row,"customer"),["client_reference_id"]=installation,["line_items[0][price]"]=price,["line_items[0][quantity]"]="1",["subscription_data[metadata][tervox_installation]"]=installation,["metadata[tervox_installation]"]=installation,["success_url"]=baseUrl+"/dispatch?settings=billing&stripe=success",["cancel_url"]=baseUrl+"/dispatch?settings=billing&stripe=cancel"},installation+":checkout:"+Text(row,"generation"));
-            var url=Hosted(session,"checkout.stripe.com");row["checkout"]=Text(session,"id");row["status"]="checkout_pending";await Save(cn,tx,row,actor);return new JsonObject{["url"]=url};
+            var url=Hosted(session,"checkout.stripe.com");row["checkout"]=Text(session,"id");row["checkoutPrice"]=price;row["status"]="checkout_pending";await Save(cn,tx,row,actor);return new JsonObject{["url"]=url};
         },ct);
     }
     public async Task<JsonObject> Portal(string actor,CancellationToken ct){Require();return await Use(async(_,_,row,token)=>{

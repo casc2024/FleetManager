@@ -15,7 +15,7 @@
   const of = (key,field,id) => state[key].filter(x => x[field] === Number(id));
   const sum = (rows,k) => rows.reduce((s,x)=>s+(Number(x[k])||0),0);
   let state={projects:[],orders:[],jobs:[],tickets:[],drivers:[],locations:[]}, section='Projects', scaleProjectId=null, projectStatus='Active', approvalTab='Jobs', query='', page=1, filterDate='', filterDateEnd='', approvalIssueFilter='all', editor=null, refreshPending=false, busy=false;
-  const ticketReport=new window.DispatchTicketReportUI({request,esc,num,usd,date,notice,state:()=>state});
+  const ticketReport=new window.DispatchTicketReportUI({request,esc,num,usd,date,notice,state:()=>state,modal});
   const serviceBilling=new window.DispatchBillingUI({request,modal,esc,isAdmin:()=>isAdmin,notice});
   let directAssignmentDriver=null;
   const inlineAssignmentOrders=new Set(),assignmentsInFlight=new Set();
@@ -706,7 +706,7 @@
     if(a==='project-status'){projectStatus=id;pages.set('projects',1);render();return;}
     if(a==='approval-tab'){approvalTab=id;for(const j of state.jobs)jobTabs.set(j.id,id==='Jobs'?'Job Summary':id);render();return;}
     if(a==='page'){pages.set(id,(pages.get(id)||1)+Number(b.dataset.step));render();return;}
-    if(a==='export')return ticketReport.download(b,section==='Ticket Report'?ticketReport.filters:{});
+    if(a==='export')return ticketReport.openExport(section==='Ticket Report'?ticketReport.filters:['Dispatch','Assigned'].includes(section)?dispatchBoard.range():section==='Approvals'&&filterDate?{from:filterDate,to:filterDateEnd||filterDate}:{});
     if(a==='new-project')return projectForm();if(a==='edit-project')return projectForm(find('projects',id));
     if(a==='delete-project'){if(confirm('Delete this project? Projects with orders cannot be deleted.'))await mutate('project/'+id,undefined,'DELETE');return;}
     if(a==='project-copy'){const p=find('projects',id);return projectForm({...p,id:undefined,revision:0,name:p.name+' (Copy)',status:'Active'});}

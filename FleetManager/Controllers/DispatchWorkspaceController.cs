@@ -104,7 +104,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpDelete("project/{id:long}")]public Task<IActionResult> Delete(long id,CancellationToken ct)=>Run(async()=>await repo.DeleteProject(id,U(),HttpContext.Ip(),ct));
     [HttpPost("order")]public Task<IActionResult> Order([FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveOrder(req,U(),HttpContext.Ip(),ct,User.Usuario()?.Name,User.Usuario()?.IdUser));
     [HttpPost("job/{order:long}")]public Task<IActionResult> Job(long order,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(order,req,U(),HttpContext.Ip(),ct));
-    [HttpPost("review")]public Task<IActionResult> Review([FromBody]WorkspaceReview req,CancellationToken ct)=>Run(async()=>await repo.Review(req,U(),HttpContext.Ip(),ct));
+    [HttpPost("review")]public Task<IActionResult> Review([FromBody]WorkspaceReview req,CancellationToken ct)=>Run(async()=>await repo.Review(req,U(),HttpContext.Ip(),ct,User.Usuario()?.Name));
     [HttpPost("ticket/{id:long}/review")]public Task<IActionResult> CorrectTicket(long id,[FromBody]WorkspaceTicketReview req,CancellationToken ct)=>Run(async()=>await repo.CorrectTicket(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/bulk")]public Task<IActionResult> BulkJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.BulkJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> Ticket([FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,U(),HttpContext.Ip(),ct));

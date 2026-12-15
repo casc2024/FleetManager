@@ -7,7 +7,7 @@ namespace FleetManager.Services;
 
 public partial class DispatchWorkspaceRepository
 {
-    public async Task<Resultado> Review(WorkspaceReview req,string user,string? ip,CancellationToken ct)
+    public async Task<Resultado> Review(WorkspaceReview req,string user,string? ip,CancellationToken ct,string? reviewerName=null)
     {
         if(req.Status=="Rejected"&&(string.IsNullOrWhiteSpace(req.Reason)||req.Reason.Trim().Length is <3 or >500))return Resultado.Mal("A rejection reason of 3-500 characters is required.");
         if(!new[]{"Approved","Captured","Flagged","Rejected"}.Contains(req.Status)||req.All&&req.Status!="Approved")return Resultado.Mal("Invalid ticket review.");
@@ -31,6 +31,7 @@ public partial class DispatchWorkspaceRepository
             await Execute(cn,tx,"UPDATE dispatch.ticket SET status=@s,revision=revision+1 WHERE id_ticket=@t",ct,("s",req.Status),("t",Id(ticket)));
             var after=(JsonObject)ticket.DeepClone();after["status"]=req.Status;
             var review=after["review"] as JsonObject??new JsonObject();if(after["review"]==null)after["review"]=review;
+            review["verifiedName"]=req.Status=="Approved"?reviewerName??user:null;
             review["verifiedBy"]=req.Status=="Approved"?user:null;review["verifiedAt"]=req.Status=="Approved"?DateTimeOffset.UtcNow.ToString("O"):null;
             if(req.Status=="Rejected"){review["rejectionReason"]=req.Reason!.Trim();review["rejectedBy"]=user;review["rejectedAt"]=DateTimeOffset.UtcNow.ToString("O");}
             await Execute(cn,tx,"UPDATE dispatch.ticket SET review_data=@r::jsonb WHERE id_ticket=@t",ct,("r",review.ToJsonString()),("t",Id(ticket)));
