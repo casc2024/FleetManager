@@ -18,11 +18,12 @@ public partial class DispatchWorkspaceRepository
         if(!req.All&&tickets.Length==0)return Resultado.Mal("Ticket not found on this order.");
         var count=0;
         foreach(var ticket in tickets){
+            if(Text(ticket,"status")=="Voided"){if(req.All)continue;return Resultado.Mal("Voided tickets are historical and cannot be approved or edited.");}
             if(req.All&&!CanBulkApprove(Text(ticket,"status")))continue;
             if(!req.All&&req.Revision!=null&&Id(ticket,"revision")!=req.Revision)return Resultado.Mal("Ticket changed. Reload before reviewing.");
             if(req.Status=="Approved"){
                 var verified=ticket["review"]?["verifiedBy"]?.ToString();
-                if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_ticket<>@id AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("id",Id(ticket)),("n",Text(ticket,"ticketNumber")))>0){if(req.All)continue;return Resultado.Mal("Duplicate ticket number. Correct it before approval.");}
+                if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE status<>'Voided' AND id_ticket<>@id AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("id",Id(ticket)),("n",Text(ticket,"ticketNumber")))>0){if(req.All)continue;return Resultado.Mal("Duplicate ticket number. Correct it before approval.");}
                 if(Text(ticket,"status")=="Flagged"||Text(ticket,"status")=="Rejected"||!Flag(ticket,"hasPhoto")||Number(ticket,"netTons") is not >0||(!req.Verified||req.All)&&string.IsNullOrEmpty(verified)){
                     if(req.All)continue;return Resultado.Mal("Open ticket review, resolve flags and verify the original image before approval.");
                 }
@@ -82,10 +83,10 @@ public partial class DispatchWorkspaceRepository
         if(token!=null&&Text(job,"status") is not ("In progress" or "In Transit" or "Completed"))return Resultado.Mal("Start the released job before capturing a ticket.");
         if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
-        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("n",req.TicketNumber))>0)return Resultado.Mal("This ticket number already exists in this Dispatch workspace. Review the original rather than creating another load.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE status<>'Voided' AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("n",req.TicketNumber))>0)return Resultado.Mal("This ticket number already exists in this Dispatch workspace. Review the original rather than creating another load.");
         if(photo==null)return Resultado.Mal("An original ticket photo is required.");
         if(token!=null&&req.Extraction?.Reviewed!=true)return Resultado.Mal("Confirm the ticket information before submitting.");
-        if(Number(job,"plannedLoads") is {} limit&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(job)))>=limit)return Resultado.Mal("All planned loads have tickets. Ask Dispatch to authorize an additional load.");
+        if((Number(job,"plannedLoads")??Number(job,"requestedLoads")) is {} limit&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE status<>'Voided' AND (id_job=@j OR (id_job IS NULL AND id_order=@o AND @legacy))",ct,("j",Id(job)),("o",Id(job,"orderId")),("legacy",Flag(job,"legacy")))>=limit)return Resultado.Mal("All planned loads have tickets. Ask Dispatch to authorize an additional load.");
         var captureReview=DispatchTicketExtraction.Review(req.Extraction,user);
         if(req.ClientSubmissionId is {} clientId)captureReview["clientSubmission"]=new JsonObject{["id"]=clientId.ToString("D"),["hash"]=submissionHash};
         var reportOrder=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
@@ -100,7 +101,7 @@ public partial class DispatchWorkspaceRepository
         var freight=Flag(job,"vendorRatePending")?null:Charge(RateBasis(job,"vendorRate"),rate,tons.Value,1,null);
         var id=await Scalar(cn,tx,"""
             INSERT INTO dispatch.ticket(id_order,id_job,load_no,ticket_number,truck,gross_lb,tare_lb,net_lb,net_tons,rate,freight,status,photo,photo_mime,created_by,review_data)
-            VALUES(@o,@j,(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j),@n,@truck,@g,@tare,@lb,@tons,@r,@f,@reviewStatus,@photo,@mime,@u,@review::jsonb) RETURNING id_ticket
+            VALUES(@o,@j,(COALESCE((SELECT sequence FROM dispatch.planned_load WHERE id_job=@j AND id_ticket IS NULL ORDER BY sequence LIMIT 1),(SELECT COALESCE(max(load_no),0)+1 FROM dispatch.ticket WHERE id_job=@j))),@n,@truck,@g,@tare,@lb,@tons,@r,@f,@reviewStatus,@photo,@mime,@u,@review::jsonb) RETURNING id_ticket
             """,ct,("o",orderId),("j",jobId),("n",req.TicketNumber.Trim()),("truck",Text(job,"truck")),("g",req.GrossLb),("tare",req.TareLb),("lb",tons*2000),("tons",Math.Round(tons.Value,3)),("r",rate),("f",freight),("photo",photo),("mime",mime),("u",user),("reviewStatus",discrepancy?"Flagged":"Captured"),("review",captureReview.ToJsonString()));
         if(job.ContainsKey("plannedLoads"))await Execute(cn,tx,"UPDATE dispatch.planned_load SET id_ticket=@ticket WHERE id_load=(SELECT id_load FROM dispatch.planned_load WHERE id_job=@j AND id_ticket IS NULL ORDER BY sequence LIMIT 1)",ct,("ticket",id),("j",jobId));
         await Invalidate(cn,tx,jobId,user,ip,ct);

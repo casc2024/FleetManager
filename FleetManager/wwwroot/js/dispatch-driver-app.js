@@ -228,6 +228,16 @@
       return (b.job && b.job.id || 0) - (a.job && a.job.id || 0);
     });
   }
+  function assignedLoads(job) {
+    const value=job.plannedLoads ?? job.requestedLoads;
+    if(value==null||value==='')return '—';
+    const loads=Number(value);
+    return Number.isInteger(loads)&&loads>=0?String(loads):'—';
+  }
+  function captureAvailable(entry) {
+    const job=entry.job||{}, limit=assignedLoads(job);
+    return ['In progress','In Transit','Completed'].includes(job.status)&&entry.order?.status!=='Cancelled'&&(limit==='—'||(entry.tickets||[]).filter(t=>t.status!=='Voided').length<Number(limit));
+  }
   function jobCard(entry) {
     var j = entry.job || {}, o = entry.order || {};
     return '<button class="tvx-card" data-open="' + esc(entry.token) + '">' +
@@ -235,7 +245,7 @@
       '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
       '<div class="tvx-route"><span>' + esc(o.pickup || "—") + '</span><span class="tvx-arrow">→</span><span>' + esc(o.delivery || "—") + '</span></div>' +
       '<div class="tvx-card-meta">' + esc(o.material || "Material from Dispatch") +
-      ' · ' + (o.requestedLoads || 0) + ' load(s)' +
+      ' · ' + assignedLoads(j) + ' load(s)' +
       (o.scheduledStart ? ' · ' + esc(o.scheduledStart) : "") + '</div>' +
       '</button>';
   }
@@ -282,20 +292,20 @@
     }).join("");
     var rows = [
       ["Pickup", o.pickup], ["Delivery", o.delivery], ["Material", o.material || "From Dispatch"],
-      ["Scheduled", o.scheduledStart], ["Loads", (tickets.length) + " / " + (o.requestedLoads || 0)],
+      ["Scheduled", o.scheduledStart], ["Loads", (tickets.filter(t=>t.status!=='Voided').length) + " / " + assignedLoads(j)],
       ["Truck", j.truck], ["Instructions", o.instructions]
     ].filter(function (r) { return r[1]; }).map(function (r) {
       return '<div class="tvx-row"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
     }).join("");
 
-    var canCapture = j.status === "In progress";
+    var canCapture = captureAvailable(entry);
     var capture = canCapture ? captureCard() : "";
 
     var ticketRows = tickets.length ? tickets.map(function (t) {
       var thumb = t.hasPhoto
         ? '<img class="tvx-thumb" src="' + API + '/mobile/' + encodeURIComponent(state.token) + '/photo/' + t.id + '" alt="ticket photo">'
         : '<div class="tvx-thumb none">no photo</div>';
-      return '<div class="tvx-ticket">' + thumb +
+      return '<div class="tvx-ticket" role="button" tabindex="0" data-ticket-open="'+t.id+'">' + thumb +
         '<div class="tvx-ticket-body"><b>Load ' + (t.loadNo || "—") + '</b>' +
         '<span>#' + esc(t.ticketNumber || "—") + '</span>' +
         '<span>' + tons(t.netTons) + ' net tons</span>' +
@@ -315,6 +325,19 @@
     renderShell(body);
     wireJob(o, j);
   }
+  function openTicket(ticket) {
+    if(!ticket)return;
+    const token=state.token,entry=jobStore()[token],dialog=document.createElement('dialog');dialog.className='tvx-panel';dialog.style.cssText='max-width:92vw;width:480px;max-height:90vh;overflow:auto';
+    const editable=ticket.status!=='Voided'&&['In progress','In Transit','Completed'].includes(entry.job.status)&&entry.order.status!=='Cancelled';
+    dialog.innerHTML='<h3>Ticket #'+esc(ticket.ticketNumber)+'</h3><p>'+esc(ticket.status)+' · '+esc(ticket.netTons)+' net tons</p>'+(ticket.hasPhoto?'<img style="max-width:100%;max-height:55vh;object-fit:contain" src="'+API+'/mobile/'+encodeURIComponent(token)+'/photo/'+ticket.id+'" alt="Original ticket">':'')+'<div class="tvx-actions">'+(editable?'<button type="button" class="tvx-primary" data-correction="replace">Replace ticket</button><button type="button" class="tvx-ghost" data-correction="void">Void ticket</button>':'')+'<button type="button" class="tvx-ghost" data-correction="close">Close</button></div>';
+    document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
+    dialog.addEventListener('click',async e=>{const b=e.target.closest('[data-correction]');if(!b)return;const action=b.dataset.correction;if(action==='close'){dialog.close();return;}if(state.busy||!editable)return;
+      if(!confirm('Void this ticket and free its assigned load? The original image and history will be kept. A new ticket requires Dispatch approval.'))return;
+      state.busy=true;dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{await api('/mobile/'+encodeURIComponent(token)+'/ticket/'+ticket.id+'/void',{method:'POST',body:{revision:ticket.revision}});state.photo=null;await loadJob(token);dialog.close();render();if(action==='replace'){document.querySelector('#tvxPhotoBtn')?.scrollIntoView({block:'center'});toast('Choose the corrected ticket photo. The new ticket will be reviewed by Dispatch.');}else toast('Ticket voided. You can submit a new ticket for this load.');}
+      catch(error){toast(error.message,true);dialog.querySelectorAll('button').forEach(b=>b.disabled=false);}finally{state.busy=false;}
+    });
+  }
   function captureCard() {
     return '<section class="tvx-panel tvx-capture">' +
       '<h3 class="tvx-h3">Capture a ticket</h3>' +
@@ -323,11 +346,9 @@
       '<div id="tvxPreview" class="tvx-preview"></div>' +
       '<label class="tvx-label">Ticket number</label>' +
       '<input id="tvxTicketNo" class="tvx-in" maxlength="40" placeholder="e.g. 100245">' +
-      '<div class="tvx-grid2">' +
-      '  <div><label class="tvx-label">Gross (lb)</label><input id="tvxGross" class="tvx-in" inputmode="decimal"></div>' +
-      '  <div><label class="tvx-label">Tare (lb)</label><input id="tvxTare" class="tvx-in" inputmode="decimal"></div>' +
-      '</div>' +
-      '<div class="tvx-net" id="tvxNet">Net: —</div>' +
+      '<label class="tvx-label">Net US short tons</label><input id="tvxTons" class="tvx-in" inputmode="decimal" placeholder="23.93">' +
+      '<p id="tvxOcrStatus" role="status">Ticket number and net tons are read automatically after selecting a photo.</p>' +
+      '<label><input type="checkbox" id="tvxVerified"> I checked the ticket number and net tons against the photo.</label>' +
       '<button type="button" class="tvx-primary" id="tvxSaveTicket">Submit ticket</button>' +
       '</section>';
   }
@@ -343,26 +364,37 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-status]"), function (b) {
       b.addEventListener("click", function () { changeStatus(b.getAttribute("data-status")); });
     });
+    document.querySelectorAll('[data-ticket-open]').forEach(el=>{const open=()=>openTicket((jobStore()[state.token]?.tickets||[]).find(t=>String(t.id)===el.dataset.ticketOpen));el.addEventListener('click',open);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});});
     var file = $("tvxPhoto"), btn = $("tvxPhotoBtn");
     if (btn) btn.addEventListener("click", function () { file.click(); });
     if (file) file.addEventListener("change", function () {
       var f = file.files && file.files[0]; if (!f) return;
+      if(f.size>8388608||!['image/jpeg','image/png','image/webp'].includes(f.type)){toast('Use a JPEG, PNG or WebP photo up to 8 MB.',true);return;}
+      const sequence=(file.ticketSequence||0)+1;file.ticketSequence=sequence;
       var reader = new FileReader();
-      reader.onload = function () {
+      reader.onload = async function () {
+        if(file.ticketSequence!==sequence||!file.isConnected)return;
         var dataUrl = reader.result;
         var comma = dataUrl.indexOf(","); var base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-        state.photo = { base64: base64, mime: f.type || "image/jpeg", dataUrl: dataUrl };
+        const selectedPhoto = { base64: base64, mime: f.type || "image/jpeg", dataUrl: dataUrl };
+        state.photo = selectedPhoto;
+        const numberField=$("tvxTicketNo"),tonsField=$("tvxTons"),status=$("tvxOcrStatus"),verified=$("tvxVerified");
+        numberField.value='';tonsField.value='';verified.checked=false;status.textContent='Reading ticket number and net tons…';
         $("tvxPreview").innerHTML = '<img src="' + dataUrl + '" alt="ticket preview">';
+        try {
+          const result=await window.DispatchTicketOcr.recognize(f);
+          if(state.photo!==selectedPhoto||!status.isConnected)return;
+          const values=window.DispatchTicketOcr.parse(result.text);
+          if(!numberField.value&&values.number)numberField.value=values.number;
+          if(!tonsField.value&&values.tons!=null)tonsField.value=String(values.tons);
+          selectedPhoto.ocrText=result.text;verified.checked=false;
+          status.textContent=values.number&&values.tons!=null?'Ticket read. Check both values against the photo.':'Some values could not be read. Enter the ticket number and net tons manually.';
+        }catch(e){if(state.photo===selectedPhoto&&status.isConnected)status.textContent='Automatic reading unavailable. Enter the ticket number and net tons manually.';}
+
       };
       reader.readAsDataURL(f);
     });
-    function recalc() {
-      var g = num($("tvxGross").value), t = num($("tvxTare").value);
-      var el = $("tvxNet");
-      if (g != null && t != null && g > t) el.textContent = "Net: " + ((g - t) / 2000).toFixed(3) + " tons";
-      else el.textContent = "Net: —";
-    }
-    if ($("tvxGross")) { $("tvxGross").addEventListener("input", recalc); $("tvxTare").addEventListener("input", recalc); }
+    ['tvxTicketNo','tvxTons'].forEach(id=>{if($(id))$(id).addEventListener('input',()=>{$("tvxVerified").checked=false;});});
     var save = $("tvxSaveTicket"); if (save) save.addEventListener("click", submitTicket);
     var send = $("tvxSendMsg");
     if (send) send.addEventListener("click", function () {
@@ -388,22 +420,21 @@
   }
   function submitTicket() {
     if (state.busy) return;
+    if(!captureAvailable(jobStore()[state.token]||{})){toast('All assigned loads already have tickets. Contact Dispatch for an additional load.',true);return;}
     var ticketNumber = ($("tvxTicketNo").value || "").trim();
-    var g = num($("tvxGross").value), t = num($("tvxTare").value);
+    var netTons = num($("tvxTons").value);
     if (!ticketNumber) { toast("Enter the ticket number.", true); return; }
     if (!state.photo) { toast("A ticket photo is required.", true); return; }
-    if (g == null || t == null) { toast("Enter gross and tare weight.", true); return; }
-    if (g <= t) { toast("Gross must exceed tare.", true); return; }
-    var netTons = (g - t) / 2000;
-    if (netTons <= 0 || netTons > 250) { toast("Net tons must be between 0 and 250.", true); return; }
+    if (!$("tvxVerified").checked) { toast("Check the ticket number and net tons against the photo.",true); return; }
+    if (netTons == null || netTons <= 0 || netTons > 250) { toast("Net tons must be between 0 and 250.", true); return; }
     state.busy = true; $("tvxSaveTicket").disabled = true;
     api("/mobile/" + encodeURIComponent(state.token) + "/ticket", {
       method: "POST",
       body: {
         jobId: (jobStore()[state.token].job || {}).id,
-        ticketNumber: ticketNumber, grossLb: g, tareLb: t, netTons: netTons,
+        ticketNumber: ticketNumber, netTons: netTons,
         photoBase64: state.photo.base64, photoMime: state.photo.mime,
-        extraction: { reviewed: true, locationSource: "manual" },
+        extraction: { reviewed: true, ocrText: state.photo.ocrText || "", locationSource: "manual" },
         clientSubmissionId: (crypto.randomUUID && crypto.randomUUID()) || null
       }
     }).then(function () {

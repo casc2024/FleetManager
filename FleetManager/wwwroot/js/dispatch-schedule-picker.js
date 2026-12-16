@@ -74,6 +74,7 @@
     root.append(panel);trigger.setAttribute('aria-expanded','true');
     const d=dateValue(input.value.split(' – ')[0])||new Date(), parts=/^(\d{2}):(\d{2})$/.exec(input.value);
     active={input,trigger,panel,isDate,draft:dateValue(input.value)?input.value:'',month:new Date(d.getFullYear(),d.getMonth(),1,12),hour:parts?+parts[1]:6,minute:parts?+parts[2]:0,mode:24,rangePicker:input.dataset.rangePicker==='true',autoApply:input.dataset.autoApply==='true',range:input.dataset.selectionMode==='range',rangeStart:'',rangeEnd:'',awaitingEnd:false};
+    if(active.rangePicker&&active.range){const dates=input.value.split(' – ');active.rangeStart=dates[0]||'';active.rangeEnd=dates[1]||'';active.draft=active.rangeStart;}
     if(isDate)calendar();else time();
     panel.addEventListener('click',e=>{
       const b=e.target.closest('[data-pick]');if(!b)return;e.preventDefault();

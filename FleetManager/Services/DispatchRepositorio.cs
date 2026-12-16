@@ -204,7 +204,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         FROM dispatch.dispatch_order o
         LEFT JOIN dispatch.driver d ON d.id_driver = o.id_driver
         LEFT JOIN (SELECT id_order, count(*) cnt, sum(net_tons) tons, sum(freight) freight
-                   FROM dispatch.ticket WHERE status <> 'Rejected' GROUP BY id_order) t
+                   FROM dispatch.ticket WHERE status NOT IN ('Rejected','Voided') GROUP BY id_order) t
                ON t.id_order = o.id_order";
 
     private static DispatchOrder LeerOrden(NpgsqlDataReader rd) => new()
@@ -495,7 +495,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
         await using(var gate=new NpgsqlCommand("SELECT pg_advisory_xact_lock(450027)",cn,tx))await gate.ExecuteNonQueryAsync(ct);
-        await using var cmd = new NpgsqlCommand("UPDATE dispatch.ticket SET status=@s WHERE id_ticket=@id", cn, tx);
+        await using var cmd = new NpgsqlCommand("UPDATE dispatch.ticket SET status=@s WHERE id_ticket=@id AND status<>'Voided'", cn, tx);
         cmd.Parameters.AddWithValue("s", status);
         cmd.Parameters.AddWithValue("id", idTicket);
         var n = await cmd.ExecuteNonQueryAsync(ct);

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 namespace FleetManager.Models;
 
 public record WorkspaceCommand(long? Id, int Revision, JsonObject Data);
+public record WorkspaceTicketVoid(int Revision);
 public record WorkspaceReview(long OrderId, long? TicketId, string Status, bool All=false, bool Verified=false, int? Revision=null,string? Reason=null);
 public record WorkspaceTicketReview(long OrderId,int Revision,string TicketNumber,decimal NetTons,string Action,bool Verified=false,string? OcrText=null);
 public record WorkspaceJobTarget(long Id,int Revision);

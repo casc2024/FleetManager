@@ -13,6 +13,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=(await Rows(cn,tx,TicketSelect+" WHERE t.id_ticket=@id AND t.id_order=@o FOR UPDATE OF t",ct,("id",id),("o",req.OrderId))).OfType<JsonObject>().FirstOrDefault();
         if(before==null)return Resultado.Mal("Ticket not found on this order.");
+        if(Text(before,"status")=="Voided")return Resultado.Mal("Voided tickets are historical and cannot be approved or edited.");
         if(Id(before,"revision")!=req.Revision)return Resultado.Mal("Ticket changed. Reload the ticket before saving.");
         var after=(JsonObject)before.DeepClone();var review=after["review"] as JsonObject??new JsonObject();if(after["review"]==null)after["review"]=review;
         var changed=false;
@@ -20,7 +21,7 @@ public partial class DispatchWorkspaceRepository
             var number=req.TicketNumber?.Trim()??"";
             if(number.Length is <1 or >40||!System.Text.RegularExpressions.Regex.IsMatch(number,@"^[A-Za-z0-9][A-Za-z0-9 ./_-]*$"))return Resultado.Mal("Enter a valid ticket number (letters, digits, spaces, periods, slashes, underscores or hyphens).");
             if(req.NetTons<=0||req.NetTons>250||decimal.Round(req.NetTons,3)!=req.NetTons)return Resultado.Mal("Net short tons must be greater than zero and at most 250, with up to three decimals.");
-            if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_ticket<>@id AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("id",id),("n",number))>0)return Resultado.Mal("Duplicate ticket number. Review the original records before saving.");
+            if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE status<>'Voided' AND id_ticket<>@id AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("id",id),("n",number))>0)return Resultado.Mal("Duplicate ticket number. Review the original records before saving.");
             changed=Text(before,"ticketNumber")!=number||Number(before,"netTons")!=req.NetTons;
             if(changed){
                 after["ticketNumber"]=number;after["netTons"]=req.NetTons;after["netLb"]=req.NetTons*2000;after["grossLb"]=null;after["tareLb"]=null;review["verifiedBy"]=null;review["verifiedAt"]=null;

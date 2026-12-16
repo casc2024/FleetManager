@@ -45,7 +45,7 @@ public partial class DispatchWorkspaceRepository
     {
         if(!Flag(await ReadConfiguration(cn,tx,ct),"autoEnd"))return;var before=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id FOR UPDATE",ct,("id",orderId))).OfType<JsonObject>().FirstOrDefault();if(before==null||Text(before,"status") is "Completed" or "Cancelled"||Number(before,"requestedLoads") is not >0)return;
         var jobs=await Rows(cn,tx,JobSelect+" WHERE j.id_order=@id",ct,("id",orderId));if(jobs.Count==0||jobs.OfType<JsonObject>().Any(j=>Text(j,"status")!="Completed"))return;
-        var tickets=await Rows(cn,tx,TicketSelect+" WHERE t.id_order=@id",ct,("id",orderId));if(tickets.Count<(Number(before,"requestedLoads")??0)||tickets.OfType<JsonObject>().Any(t=>Text(t,"status")!="Approved"))return;
+        var tickets=await Rows(cn,tx,TicketSelect+" WHERE t.id_order=@id AND t.status<>'Voided'",ct,("id",orderId));if(tickets.Count<(Number(before,"requestedLoads")??0)||tickets.OfType<JsonObject>().Any(t=>Text(t,"status")!="Approved"))return;
         var after=Merge("order",before,new(){["status"]="Completed"});await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET status='Completed',workspace_data=@data::jsonb,revision=revision+1,updated_at=clock_timestamp(),updated_by=@user WHERE id_order=@id",ct,("data",after.ToJsonString()),("user",user),("id",orderId));await Audit(cn,tx,"order",orderId,before,after,user,ip,ct,project:(long?)Number(before,"projectId"),order:orderId);
     }
 }

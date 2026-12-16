@@ -4,6 +4,7 @@
   function parse(raw){
     raw=String(raw||'').slice(0,30000);const lines=raw.split(/\r?\n/),warnings=[];
     const id=[...raw.matchAll(/\b(?:B[O0]L|(?:scale\s*)?ticket\s*(?:no\.?|number|#)?)[ \t:#.-]*\s*([A-Z0-9][A-Z0-9-]{3,39})\b/ig)].find(match=>/\d/.test(match[1]));
+    const numericId=raw.match(/\b(?:B[O0]L|(?:scale\s*)?ticket\s*(?:no\.?|number|#)?)[ \t:#.-]*(\d[\d \t]*\d)[ \t]*$/im)?.[1]?.replace(/[ \t]/g,'');
     const weight=label=>{for(let i=0;i<lines.length;i++){
       const pattern=label==='tare'?'(?:tare|are)':label==='net'?'(?:net|jet)':label,match=lines[i].match(new RegExp('\\b'+pattern+'\\b\\s*(?:weight|wt\\.?)?\\s*[:=]?\\s*(.*)','i'));if(!match)continue;
       const tail=match[1],numbers=(tail.match(/\d[\d,]*(?:\.\d+)?/g)||[]).map(amount);if(!numbers.length)continue;
@@ -17,14 +18,14 @@
     }return null;};
     const gross=weight('gross'),tare=weight('tare'),net=weight('net');let tons=net?.tons??null,grossLb=gross?.lb??null,tareLb=tare?.lb??null;
     if(grossLb!=null&&tareLb!=null){const calculated=(grossLb-tareLb)/2000;if(calculated<=0||calculated>250||tons!=null&&Math.abs(calculated-tons)>.02){warnings.push('Net weight does not match gross minus tare. Verify all weights.');grossLb=tareLb=null;}else tons=calculated;}
-    if(tons==null){const match=raw.match(/(?:^|\n)\s*(\d+(?:[.,]\d{1,3})?)\s*(?:short\s*)?tons?\b/i);if(match)tons=amount(match[1]);}
+    if(tons==null&&!/\b(?:kg|kilograms?|metric|tonnes?)\b/i.test(raw)){const totals=[...new Set([...raw.matchAll(/(?:^|\n)[ \t]*(\d+(?:[.,]\d{1,3})?)[ \t]*(?:short[ \t]*)?tons?\b/ig)].map(m=>amount(m[1])).filter(v=>v>0&&v<=250))];if(totals.length===1)tons=totals[0];}
     if(!(tons>0&&tons<=250))tons=null;
     const date=raw.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);let ticketDate=null;
     if(date){const iso=date[3]+'-'+date[1].padStart(2,'0')+'-'+date[2].padStart(2,'0'),d=new Date(iso+'T00:00:00Z');if(Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso)ticketDate=iso;}
     const time=raw.match(/\b(?:time\s*out|out\s*time|ticket\s*time)\s*[:=]?\s*(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i);let ticketTime=null;
     if(time){let hour=Number(time[1]);if(time[3]&&hour>=1&&hour<=12)hour=hour%12+(time[3].toUpperCase()==='PM'?12:0);if(hour<24&&Number(time[2])<60)ticketTime=String(hour).padStart(2,'0')+':'+time[2];}
     const material=raw.match(/(?:^|\n)\s*(?:product|material)\s*[:#]\s*([^\n]{2,120})/i);
-    return {number:id?.[1]||null,tons:tons==null?null:Math.round(tons*1000)/1000,grossLb,tareLb,ticketDate,ticketTime,material:material?.[1]?.trim()||null,warnings};
+    return {number:numericId&&numericId.length<=40?numericId:id?.[1]||null,tons:tons==null?null:Math.round(tons*1000)/1000,grossLb,tareLb,ticketDate,ticketTime,material:material?.[1]?.trim()||null,warnings};
   }
   let loader;
   function load(){if(root.Tesseract)return Promise.resolve();loader??=new Promise((resolve,reject)=>{const script=document.createElement('script'),timer=setTimeout(()=>{script.remove();loader=null;reject(Error('OCR download timed out.'));},30000);script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';script.onload=()=>{clearTimeout(timer);resolve();};script.onerror=()=>{clearTimeout(timer);script.remove();loader=null;reject(Error('OCR could not be loaded. Check your connection.'));};document.head.append(script);});return loader;}

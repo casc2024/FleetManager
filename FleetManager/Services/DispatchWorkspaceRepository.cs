@@ -56,7 +56,7 @@ public partial class DispatchWorkspaceRepository
     }
     public static void Decorate(JsonArray projects,JsonArray orders,JsonArray jobs,JsonArray tickets)
     {
-        foreach(var t in tickets.OfType<JsonObject>())t["duplicate"]=Text(t,"ticketNumber")!=""&&tickets.OfType<JsonObject>().Count(x=>Text(x,"ticketNumber").Equals(Text(t,"ticketNumber"),StringComparison.OrdinalIgnoreCase))>1;
+        foreach(var t in tickets.OfType<JsonObject>())t["duplicate"]=Text(t,"status")!="Voided"&&Text(t,"ticketNumber")!=""&&tickets.OfType<JsonObject>().Count(x=>Text(x,"status")!="Voided"&&Text(x,"ticketNumber").Equals(Text(t,"ticketNumber"),StringComparison.OrdinalIgnoreCase))>1;
         foreach(var row in projects.Concat(orders).Concat(jobs).OfType<JsonObject>())foreach(var key in new[]{"customerRate","vendorRate","driverRate"})row[key+"Type"]=RateBasis(row,key);
         foreach(var job in jobs.OfType<JsonObject>()) {
             var approved=tickets.OfType<JsonObject>().Where(t=>Number(t,"jobId")==Id(job)&&Text(t,"status")=="Approved").ToArray();
@@ -68,7 +68,7 @@ public partial class DispatchWorkspaceRepository
         }
         foreach(var order in orders.OfType<JsonObject>()) {
             var js=jobs.OfType<JsonObject>().Where(j=>Number(j,"orderId")==Id(order)).ToArray();
-            var ts=tickets.OfType<JsonObject>().Where(t=>Number(t,"orderId")==Id(order)).ToArray();
+            var ts=tickets.OfType<JsonObject>().Where(t=>Number(t,"orderId")==Id(order)&&Text(t,"status")!="Voided").ToArray();
             order["jobCount"]=js.Length;order["completedJobs"]=js.Count(j=>Text(j,"status")=="Completed");
             order["ticketCount"]=ts.Length;order["approvedLoads"]=ts.Count(t=>Text(t,"status")=="Approved");order["approvedTons"]=ts.Where(t=>Text(t,"status")=="Approved").Sum(t=>Number(t,"netTons")??0);
         }

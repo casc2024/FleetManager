@@ -196,6 +196,8 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [AllowAnonymous][HttpPost("mobile/{token}/notifications/unregister")][RequestSizeLimit(1024)]
     public Task<IActionResult> UnregisterPush(string token,[FromBody]MobilePushRemoval req,CancellationToken ct)=>Run(async()=>await repo.UnregisterMobilePush(token,req,ct));
     [AllowAnonymous][HttpPost("mobile/{token}/status")]public Task<IActionResult> MobileStatus(string token,[FromBody]JsonObject req,CancellationToken ct)=>Run(async()=>await repo.MobileStatus(token,req["status"]?.ToString()??"",HttpContext.Ip(),ct));
+    [AllowAnonymous][HttpPost("mobile/{token}/ticket/{id:long}/void")]
+    public Task<IActionResult> VoidDriverTicket(string token,long id,[FromBody]WorkspaceTicketVoid req,CancellationToken ct)=>Run(async()=>await repo.VoidDriverTicket(token,id,req.Revision,HttpContext.Ip(),ct));
     [AllowAnonymous][HttpPost("mobile/{token}/ticket")][RequestSizeLimit(13_000_000)]public Task<IActionResult> MobileTicket(string token,[FromBody]WorkspaceTicket req,CancellationToken ct)=>Run(async()=>await repo.Capture(req,"driver",HttpContext.Ip(),ct,token));
     [AllowAnonymous][HttpPost("mobile/{token}/message")]public Task<IActionResult> MobileMessage(string token,[FromBody]WorkspaceMessage req,CancellationToken ct)=>Run(async()=>await repo.Message(req,"driver",HttpContext.Ip(),ct,token));
     [AllowAnonymous][HttpPost("mobile/{token}/location")]public Task<IActionResult> MobileLocation(string token,[FromBody]WorkspaceLocation req,CancellationToken ct)=>Run(async()=>await repo.Location(token,req,ct));
