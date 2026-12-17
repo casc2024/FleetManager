@@ -24,8 +24,25 @@
     }
     return id;
   }
-  function device() { return read(LS.device, null); }
-  function jobStore() { return read(LS.jobs, {}); }
+  function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+  function device() {
+    var saved = read(LS.device, null);
+    return record(saved) && typeof saved.deviceToken === 'string' && saved.deviceToken ? saved : null;
+  }
+  function jobStore() {
+    var saved = read(LS.jobs, {}), result = Object.create(null);
+    if (!record(saved)) return result;
+    Object.keys(saved).forEach(function (token) {
+      var entry = saved[token];
+      if (!record(entry) || !record(entry.job)) return;
+      result[token] = Object.assign({}, entry, {
+        token: token, order: record(entry.order) ? entry.order : {},
+        tickets: Array.isArray(entry.tickets) ? entry.tickets.filter(record) : [],
+        messages: Array.isArray(entry.messages) ? entry.messages.filter(record) : []
+      });
+    });
+    return result;
+  }
 
   /* ---------- helpers ---------- */
   var state = { view: "jobs", token: null, photo: null, busy: false, allDates: false };
@@ -543,13 +560,20 @@
 
   /* ---------- router ---------- */
   function render() {
-    if (!device()) return renderActivation();
-    switch (state.view) {
-      case "job": return renderJob();
-      case "history": return renderHistory();
-      case "timesheets": return renderTimesheets();
-      case "settings": return renderSettings();
-      default: return renderJobs();
+    try {
+      if (!device()) return renderActivation();
+      switch (state.view) {
+        case "job": return renderJob();
+        case "history": return renderHistory();
+        case "timesheets": return renderTimesheets();
+        case "settings": return renderSettings();
+        default: return renderJobs();
+      }
+    } catch (_) {
+      // Preserve activation and saved submissions; offer recovery instead of a blank page.
+      var app = $("tvxApp");
+      app.innerHTML = '<div class="tvx-activate"><h1>TERVOX Driver</h1><p role="alert">Unable to display saved jobs. Retry loading from Dispatch. Your device activation has been kept.</p><button type="button" id="tvxRetryLoad" class="tvx-primary">Retry loading</button></div>';
+      $("tvxRetryLoad").onclick = function () { state.view = 'jobs'; state.token = null; return refreshAndRender(); };
     }
   }
   function refreshAndRender() {
