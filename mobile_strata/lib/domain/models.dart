@@ -30,9 +30,7 @@ class JobLink {
         !(uri.scheme == 'https' ||
             (allowLocalHttp && local && uri.scheme == 'http')) ||
         !RegExp(r'^/dispatch-driver/[a-fA-F0-9]{32,64}$').hasMatch(uri.path)) {
-      throw const AppFailure(
-        'Paste the HTTPS job link sent by dispatch.',
-      );
+      throw const AppFailure('Paste the HTTPS job link sent by dispatch.');
     }
     return JobLink(
       origin: uri.replace(path: '', query: null, fragment: null),
@@ -88,10 +86,27 @@ class AssignedJob {
   String get status => text(job, 'status');
   String get title => text(order, 'name', 'Trabajo asignado');
   String get driver => text(job, 'driverName');
+  String get serviceDate => text(order, 'serviceDate').split('T').first;
+  bool isOnServiceDay(DateTime day) =>
+      serviceDate ==
+      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
   String get orderNumber => text(order, 'orderNo');
-  bool get canCapture =>
+  bool isBeforeServiceDay(DateTime day) {
+    final parsed = DateTime.tryParse(serviceDate);
+    return parsed != null &&
+        parsed.isBefore(DateTime(day.year, day.month, day.day));
+  }
+
+  double? get assignedLoads =>
+      number(job, 'plannedLoads') ?? number(job, 'requestedLoads');
+  int get activeTicketCount =>
+      tickets.where((ticket) => text(ticket, 'status') != 'Voided').length;
+  bool get loadsFull =>
+      assignedLoads != null && activeTicketCount >= assignedLoads!;
+  bool get executionActive =>
       ['In progress', 'In Transit', 'Completed'].contains(status) &&
       text(order, 'status') != 'Cancelled';
+  bool get canCapture => executionActive && !loadsFull;
   Json toJson() => {
     'sessionId': sessionId,
     'job': job,
@@ -215,4 +230,10 @@ class DeviceFix {
     'sampleId': sampleId,
     if (speed != null && speed! >= 0) 'speedMps': speed,
   };
+}
+
+String serviceDateLabel(String value) {
+  final day = value.split('T').first;
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) return 'Date not set';
+  return '${day.substring(5, 7)}/${day.substring(8, 10)}/${day.substring(0, 4)}';
 }

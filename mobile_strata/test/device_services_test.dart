@@ -93,7 +93,7 @@ void main() {
           isA<AppFailure>().having(
             (e) => e.message,
             'message',
-            contains('cámara disponible'),
+            contains('available camera'),
           ),
         ),
       );

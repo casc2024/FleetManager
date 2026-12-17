@@ -278,6 +278,19 @@ class DriverRepositoryImpl implements DriverRepository {
   Future<Uint8List> photo(DriverSession session, int ticketId) =>
       api.photo(session.link, ticketId);
   @override
+  Future<void> voidTicket(
+    DriverSession session,
+    int ticketId,
+    int revision,
+  ) async {
+    await api.call(
+      session.link,
+      path: '/ticket/$ticketId/void',
+      body: {'revision': revision},
+    );
+  }
+
+  @override
   Future<void> queueTicket(DriverSession session, Json payload) async {
     if ((await pending()).where((p) => p.kind == 'ticket').length >= 100) {
       throw const AppFailure(

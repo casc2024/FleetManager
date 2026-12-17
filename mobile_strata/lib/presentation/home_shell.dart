@@ -2,8 +2,11 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_config.dart';
 import '../domain/models.dart';
 import '../features/jobs/driver_view_model.dart';
+import '../features/tickets/ticket_view_model.dart';
+import 'ticket_screen.dart';
 import 'driver_activation.dart';
 import 'job_details_screen.dart';
 import 'theme.dart';
@@ -19,6 +22,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
+  bool _allJobDates = false;
   DriverViewModel get model => widget.model;
   @override
   void initState() {
@@ -262,7 +266,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   List<AssignedJob> get _orderedJobs {
-    final result = [...model.jobs];
+    final today = DateTime.now();
+    final result = model.jobs
+        .where((job) => _allJobDates || job.isOnServiceDay(today))
+        .toList();
     result.sort((a, b) {
       final priority = (a.status == 'Sent' ? 0 : 1).compareTo(
         b.status == 'Sent' ? 0 : 1,
@@ -284,16 +291,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   List<Widget> _jobs() => [
-    const SectionTitle('Jobs'),
+    SectionTitle(
+      _allJobDates
+          ? 'Jobs · All dates'
+          : 'Today’s jobs · ${serviceDateLabel(DateTime.now().toIso8601String())}',
+    ),
+    Wrap(
+      spacing: 8,
+      children: [
+        ChoiceChip(
+          label: const Text('Today'),
+          selected: !_allJobDates,
+          onSelected: (_) => setState(() => _allJobDates = false),
+        ),
+        ChoiceChip(
+          label: const Text('All dates'),
+          selected: _allJobDates,
+          onSelected: (_) => setState(() => _allJobDates = true),
+        ),
+      ],
+    ),
     const Text(
       'Dispatch requests appear automatically. Review and accept pending jobs.',
       style: TextStyle(color: StrataTheme.gray),
     ),
     const SizedBox(height: 18),
-    if (model.jobs.isEmpty)
-      const Text(
-        'No pending requests. New assignments will appear here.',
-      ),
+    if (_orderedJobs.isEmpty)
+      const Text('No jobs for this date. New assignments will appear here.'),
     for (final job in _orderedJobs)
       Card(
         color: job.status == 'Sent' ? const Color(0xFFFFFCF0) : null,
@@ -304,7 +328,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => JobDetailsScreen(model, job.sessionId),
+                builder: (_) => JobDetailsScreen(
+                  model,
+                  job.sessionId,
+                  onOpenTicket: _photo,
+                ),
               ),
             );
           },
@@ -340,6 +368,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Text('Date: ${serviceDateLabel(job.serviceDate)}'),
                 const SizedBox(height: 10),
                 Text(
                   job.title,
@@ -399,14 +429,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
   ];
   List<Widget> _history() {
-    final tickets = [
-      for (final job in model.jobs)
-        for (final ticket in job.tickets) (job: job, ticket: ticket),
-    ];
-    tickets.sort(
-      (a, b) =>
-          text(b.ticket, 'createdAt').compareTo(text(a.ticket, 'createdAt')),
-    );
+    final jobs = model.jobs
+        .where((job) => job.isBeforeServiceDay(DateTime.now()))
+        .toList();
+    jobs.sort((a, b) {
+      final date = b.serviceDate.compareTo(a.serviceDate);
+      return date != 0 ? date : b.id.compareTo(a.id);
+    });
     final queued = model.pending.where((p) => p.kind == 'ticket').toList();
     final gps = model.pending.where((p) => p.kind == 'location').toList();
     return [
@@ -418,46 +447,36 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       for (final op in queued) _pendingTile(op),
       const SizedBox(height: 12),
-      const Text(
-        'Tickets confirmed by Dispatch',
-        style: TextStyle(fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(height: 12),
-      if (tickets.isEmpty) const Text('No confirmed tickets yet.'),
-      for (final entry in tickets)
+      const Text('Previous jobs · Open a job to view its tickets.'),
+      if (jobs.isEmpty) const Text('No jobs from previous days.'),
+      for (var i = 0; i < jobs.length; i++) ...[
+        if (i == 0 || jobs[i].serviceDate != jobs[i - 1].serviceDate)
+          SectionTitle(serviceDateLabel(jobs[i].serviceDate)),
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Ticket # ${text(entry.ticket, 'ticketNumber')}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 17,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${number(entry.ticket, 'netTons')?.toStringAsFixed(3) ?? '—'} Ton · ${displayStatus(text(entry.ticket, 'status'))}',
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Order ${entry.job.orderNumber}\n${entry.job.title}\n${displayTime(entry.ticket['createdAt'])}',
-                  style: const TextStyle(color: StrataTheme.gray, fontSize: 12),
-                ),
-                if (entry.ticket['hasPhoto'] == true)
-                  TextButton.icon(
-                    onPressed: () =>
-                        _photo(entry.job, (entry.ticket['id'] as num).toInt()),
-                    icon: const Icon(Icons.image_outlined),
-                    label: const Text('View original image'),
-                  ),
-              ],
+          child: ListTile(
+            title: Text(jobs[i].orderNumber),
+            subtitle: Text(
+              '${jobs[i].title}\n${text(jobs[i].order, 'pickup')} → ${text(jobs[i].order, 'delivery')}\nDate: ${serviceDateLabel(jobs[i].serviceDate)} · ${displayStatus(jobs[i].status)} · ${jobs[i].activeTicketCount} ticket(s)',
             ),
+            isThreeLine: true,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              final job = jobs[i];
+              model.select(job.sessionId);
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => JobDetailsScreen(
+                    model,
+                    job.sessionId,
+                    onOpenTicket: _photo,
+                  ),
+                ),
+              );
+            },
           ),
         ),
+      ],
       if (gps.isNotEmpty) ...[
         const SectionTitle('Pending GPS'),
         Text('${gps.length} points kept until receipt is confirmed.'),
@@ -569,9 +588,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (model.driver != null)
       Card(
         child: ListTile(
-          title: Text(
-            'Linked driver: ${text(model.driver!, 'driverName')}',
-          ),
+          title: Text('Linked driver: ${text(model.driver!, 'driverName')}'),
           subtitle: Text(
             'Servidor: ${Uri.tryParse(text(model.driver!, "origin"))?.host ?? "No server"}\n${model.driverVerified ? "Identity confirmed by Dispatch" : "Link not verified. Refresh with a connection."}',
           ),
@@ -668,9 +685,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   : null,
               icon: const Icon(Icons.add_link),
               label: Text(
-                model.driver == null
-                    ? 'Identify driver'
-                    : 'Driver identified',
+                model.driver == null ? 'Identify driver' : 'Driver identified',
               ),
             ),
           ],
@@ -720,13 +735,80 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       style: TextStyle(color: StrataTheme.gray, fontSize: 12),
     ),
   ];
+  Future<void> _correctTicket(AssignedJob job, int id, bool replace) async {
+    final ticket = job.tickets.firstWhere((t) => number(t, 'id') == id);
+    if (!await confirmAction(
+      context,
+      'Void ticket?',
+      'The original photo and history will be kept. This frees its load for a new ticket that requires Dispatch approval.',
+      action: replace ? 'Replace ticket' : 'Void ticket',
+    )) {
+      return;
+    }
+    try {
+      await model.repository.voidTicket(
+        model.session(job.sessionId),
+        id,
+        (number(ticket, 'revision') ?? 0).toInt(),
+      );
+      await model.refresh();
+      if (!mounted) return;
+      Navigator.pop(context);
+      if (replace) {
+        final updated = await model.repository.load(
+          model.session(job.sessionId),
+        );
+        if (!mounted) return;
+        final capture = TicketViewModel(
+          model.repository,
+          model.device,
+          model.session(job.sessionId),
+          updated,
+        );
+        final saved = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(builder: (_) => TicketScreen(capture)),
+        );
+        if (saved == true) {
+          await model.updateQueue();
+          await model.synchronize();
+        }
+      }
+    } on AppFailure catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
   Future<void> _photo(AssignedJob job, int id) async {
     final image = model.repository.photo(model.session(job.sessionId), id);
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Imagen original')),
+          appBar: AppBar(
+            title: const Text('Original ticket'),
+            actions: [
+              if (job.tickets.any(
+                    (t) =>
+                        number(t, 'id') == id && text(t, 'status') != 'Voided',
+                  ) &&
+                  job.executionActive)
+                PopupMenuButton<String>(
+                  onSelected: (action) =>
+                      _correctTicket(job, id, action == 'replace'),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'replace',
+                      child: Text('Replace ticket'),
+                    ),
+                    PopupMenuItem(value: 'void', child: Text('Void ticket')),
+                  ],
+                ),
+            ],
+          ),
           body: FutureBuilder<Uint8List>(
             future: image,
             builder: (context, snapshot) {

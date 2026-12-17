@@ -8,7 +8,13 @@ import 'ticket_screen.dart';
 import 'widgets.dart';
 
 class JobDetailsScreen extends StatelessWidget {
-  const JobDetailsScreen(this.model, this.sessionId, {super.key});
+  const JobDetailsScreen(
+    this.model,
+    this.sessionId, {
+    super.key,
+    this.onOpenTicket,
+  });
+  final void Function(AssignedJob job, int ticketId)? onOpenTicket;
   final DriverViewModel model;
   final String sessionId;
   Future<void> _capture(BuildContext context, AssignedJob job) async {
@@ -38,9 +44,7 @@ class JobDetailsScreen extends StatelessWidget {
       if (matches.isEmpty) {
         return Scaffold(
           appBar: AppBar(title: const Text('Trabajo')),
-          body: const Center(
-            child: Text('Refresh jobs to continue.'),
-          ),
+          body: const Center(child: Text('Refresh jobs to continue.')),
         );
       }
       final job = matches.first;
@@ -114,7 +118,17 @@ class JobDetailsScreen extends StatelessWidget {
                   child: const Text('Pause Job'),
                 ),
               const SizedBox(height: 12),
-              if (job.canCapture)
+              if (job.canCapture &&
+                  (job.assignedLoads == null ||
+                      job.activeTicketCount +
+                              model.pending
+                                  .where(
+                                    (op) =>
+                                        op.sessionId == job.sessionId &&
+                                        op.kind == 'ticket',
+                                  )
+                                  .length <
+                          job.assignedLoads!))
                 OutlinedButton.icon(
                   onPressed: () => _capture(context, job),
                   icon: const Icon(Icons.add_a_photo_outlined),
@@ -138,11 +152,13 @@ class JobDetailsScreen extends StatelessWidget {
                 'Pickup Site',
                 text(job.order, 'pickup'),
                 fence: jsonObject(job.order['pickupFence']),
+                fullAddress: text(job.order, 'pickupAddress'),
               ),
               SiteLink(
                 'Dropoff Site',
                 text(job.order, 'delivery'),
                 fence: jsonObject(job.order['deliveryFence']),
+                fullAddress: text(job.order, 'deliveryAddress'),
               ),
               DetailLine('Contacto origen', text(job.order, 'pickupContact')),
               DetailLine(
@@ -155,6 +171,24 @@ class JobDetailsScreen extends StatelessWidget {
                 DetailLine(
                   'Notas para el chofer',
                   text(job.order, 'driverNotes'),
+                ),
+              const SectionTitle('Tickets'),
+              if (job.tickets.isEmpty) const Text('No tickets yet.'),
+              for (final ticket in job.tickets)
+                Card(
+                  child: ListTile(
+                    title: Text('Ticket #${text(ticket, 'ticketNumber')}'),
+                    subtitle: Text(
+                      '${number(ticket, 'netTons')?.toStringAsFixed(3) ?? '—'} Ton · ${displayStatus(text(ticket, 'status'))}',
+                    ),
+                    trailing: ticket['hasPhoto'] == true
+                        ? const Icon(Icons.image_outlined)
+                        : null,
+                    onTap: ticket['hasPhoto'] == true && onOpenTicket != null
+                        ? () =>
+                              onOpenTicket!(job, (ticket['id'] as num).toInt())
+                        : null,
+                  ),
                 ),
               const SectionTitle('Share location'),
               Text(
@@ -174,7 +208,7 @@ class JobDetailsScreen extends StatelessWidget {
                       ? 'Detener GPS'
                       : 'Iniciar GPS',
                 ),
-                onPressed: !job.canCapture
+                onPressed: !job.executionActive
                     ? null
                     : () async {
                         if (model.trackingSession == job.sessionId) {
@@ -191,7 +225,11 @@ class JobDetailsScreen extends StatelessWidget {
                         }
                       },
               ),
-              const SectionTitle('Mensajes'),
+              const SectionTitle('Messages with Dispatch'),
+              if (job.messages.isEmpty)
+                const Text(
+                  'No messages yet. Send a message to Dispatch below.',
+                ),
               for (final message in job.messages)
                 Card(
                   child: Padding(

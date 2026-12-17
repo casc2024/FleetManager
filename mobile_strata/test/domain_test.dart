@@ -4,6 +4,85 @@ import 'package:strata_driver/domain/models.dart';
 import 'package:strata_driver/domain/ticket_parser.dart';
 
 void main() {
+  test('Capture follows the assigned load limit, not order totals', () {
+    AssignedJob sample(
+      int? loads,
+      int captured, {
+      String status = 'In progress',
+      int? legacy,
+    }) => AssignedJob(
+      sessionId: 'test',
+      job: {
+        'id': 1,
+        'status': status,
+        if (loads != null) 'plannedLoads': loads,
+        if (legacy != null) 'requestedLoads': legacy,
+      },
+      order: {'requestedLoads': 9},
+      tickets: List.generate(captured, (i) => <String, dynamic>{'id': i + 1}),
+      messages: [],
+      fetchedAt: DateTime.now(),
+    );
+    expect(sample(1, 0).canCapture, isTrue);
+    expect(sample(1, 1).canCapture, isFalse);
+    expect(sample(1, 1).executionActive, isTrue);
+    expect(sample(2, 1).canCapture, isTrue);
+    expect(sample(2, 2).canCapture, isFalse);
+    expect(sample(0, 0, legacy: 3).canCapture, isFalse);
+    expect(sample(null, 1, legacy: 1).canCapture, isFalse);
+    expect(sample(null, 1).canCapture, isTrue);
+    expect(sample(2, 0, status: 'Cancelled').canCapture, isFalse);
+  });
+
+  test('Voided tickets remain in history but release their assigned load', () {
+    final job = AssignedJob(
+      sessionId: 'test',
+      job: {'id': 1, 'status': 'In progress', 'plannedLoads': 1},
+      order: {},
+      tickets: [
+        {'id': 1, 'status': 'Voided', 'hasPhoto': true},
+      ],
+      messages: [],
+      fetchedAt: DateTime.now(),
+    );
+    expect(job.tickets.length, 1);
+    expect(job.activeTicketCount, 0);
+    expect(job.canCapture, isTrue);
+  });
+  test('Rosser BOL extracts the printed net total instead of gross or tare', () {
+    final result = TicketParser.parse('''Heidelberg Materials
+Plant: U683
+BOL 1962573648
+ROSSER
+10/29/2026
+Customer: 60331252 JCK BATCH PLANT LLC
+Order: 6101298463
+Product: 56000306 TX367 - 3/8 WASHED GRAVEL
+Pounds Tons
+Gross 78280 39.14
+Tare 30420 15.21
+Net 47860 23.93
+23.93 Ton
+Reference Ticket Number: 0
+Vehicle: 117631
+''');
+    expect(result.number, '1962573648');
+    expect(result.tons, closeTo(23.93, .0001));
+    expect(
+      TicketParser.parse('BOL 19625 73648\n23.93 Ton').number,
+      '1962573648',
+    );
+    expect(
+      TicketParser.parse(
+        'Gross\nTare\nNet\n78280\n30420\n47860\n39.14\n15.21\n23.93\n23.93 Ton',
+      ).tons,
+      23.93,
+    );
+    expect(TicketParser.parse('23,93 Ton').tons, 23.93);
+    expect(TicketParser.parse('23.93 Ton\n24.93 Ton').tons, isNull);
+    expect(TicketParser.parse('23930 kg\n23.93 Ton').tons, isNull);
+  });
+
   test('Native OCR may recognize zero in the Time Out label', () {
     expect(TicketParser.parse('Time 0ut: 7:23 AM').time, '07:23');
     expect(TicketParser.parse('Time 0ut: 7:23 PM').time, '19:23');

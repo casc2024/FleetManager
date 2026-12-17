@@ -6,7 +6,7 @@ namespace FleetManager.Models;
 
 public static class DispatchProjectDetails
 {
-    public static readonly string[] SharedFields=["supplier","pickupContact","deliveryContact","serviceClass","unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","materialUnit","materialBuyPrice","materialSellPrice","documentUrl","driverNotes","orderNotes","internalNotes"];
+    public static readonly string[] SharedFields=["pickupAddress","deliveryAddress","supplier","pickupContact","deliveryContact","serviceClass","unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","materialUnit","materialBuyPrice","materialSellPrice","documentUrl","driverNotes","orderNotes","internalNotes"];
     public static readonly string[] ProjectFields=[..SharedFields,"totalQuantity","siteRates","materialRates"];
     public static readonly string[] NumericFields=["unitsPerHour","jobTimeHours","grossCapacity","loadsPerTruck","trucks","totalQuantity","materialBuyPrice","materialSellPrice"];
     public static readonly string[] RateKeys=["customerRateType","vendorRateType","driverRateType","customerRate","vendorRate","driverRate"];

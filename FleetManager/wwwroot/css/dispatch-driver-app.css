@@ -96,7 +96,7 @@ html, body { margin: 0; padding: 0; }
 .tvx-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef3f8; font-size: 13px; }
 .tvx-row:last-child { border-bottom: 0; }
 .tvx-row span { color: var(--tvx-muted); }
-.tvx-row b { text-align: right; color: var(--tvx-ink); font-weight: 600; }
+.tvx-row b { min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--tvx-ink); font-weight: 600; }
 
 /* ---- buttons / inputs ---- */
 .tvx-primary, .tvx-ghost, .tvx-danger { width: 100%; padding: 12px; border-radius: 2px; font-size: 14px; font-weight: 600; cursor: pointer; border: 1px solid var(--tvx-blue); margin-top: 4px; }
@@ -140,3 +140,10 @@ textarea.tvx-in { resize: vertical; }
 .tvx-toast.err { background: var(--tvx-red); }
 
 .tvx-activation-error{color:var(--tvx-red);background:#fff1f1;border:1px solid #e6b8b8;padding:12px;font-size:14px;line-height:1.5;width:100%;max-width:480px;text-align:left}.tvx-activation-error:empty{display:none}
+
+/* Bidirectional job conversation; incoming refreshes leave the composer intact. */
+.tvx-messages { max-height: 360px; overflow-y: auto; margin-bottom: 14px; }
+.tvx-message { background: #eef3f8; padding: 12px; margin-bottom: 10px; border-left: 3px solid var(--tvx-ink); }
+.tvx-message.own { background: #f6f8fa; border-left-color: #8296a8; }
+.tvx-message time { display: block; font-size: 12px; color: var(--tvx-muted); margin-top: 4px; }
+.tvx-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }

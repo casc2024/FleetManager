@@ -94,8 +94,15 @@ class DetailLine extends StatelessWidget {
 }
 
 class SiteLink extends StatelessWidget {
-  const SiteLink(this.label, this.address, {super.key, this.fence});
+  const SiteLink(
+    this.label,
+    this.address, {
+    super.key,
+    this.fence,
+    this.fullAddress,
+  });
   final String label, address;
+  final String? fullAddress;
   final Json? fence;
   @override
   Widget build(BuildContext context) {
@@ -103,7 +110,11 @@ class SiteLink extends StatelessWidget {
         lon = fence == null ? null : number(fence!, 'longitude');
     final valid =
         lat != null && lon != null && lat.abs() <= 90 && lon.abs() <= 180;
-    final query = valid ? '$lat,$lon' : address;
+    final query = valid
+        ? '$lat,$lon'
+        : (fullAddress?.trim().isNotEmpty == true
+              ? fullAddress!.trim()
+              : address);
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -138,6 +149,9 @@ class SiteLink extends StatelessWidget {
                   },
             label: Text(address.isEmpty ? query : address),
           ),
+          if (fullAddress?.trim().isNotEmpty == true &&
+              fullAddress!.trim() != address.trim())
+            Text(fullAddress!.trim(), style: const TextStyle(fontSize: 16)),
           if (valid)
             Text(
               '${lat.toStringAsFixed(6)}, ${lon.toStringAsFixed(6)}',

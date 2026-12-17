@@ -95,9 +95,7 @@ abstract final class TicketParser {
           r'\b(?:kg|kilograms?|metric)\b',
           caseSensitive: false,
         ).hasMatch(tail)) {
-          warnings.add(
-            'Verify the metric weight conversion to US tons.',
-          );
+          warnings.add('Verify the metric weight conversion to US tons.');
           continue;
         }
         if (values.length >= 2 &&
@@ -140,6 +138,24 @@ abstract final class TicketParser {
       } else {
         tons = calculated;
       }
+    }
+    // A printed standalone total remains readable when OCR splits the weight table.
+    if (tons == null &&
+        !RegExp(
+          r'\b(?:kg|kilograms?|metric|tonnes?)\b',
+          caseSensitive: false,
+        ).hasMatch(raw)) {
+      final totals =
+          RegExp(
+                r'(?:^|\n)[ \t]*(\d+(?:[.,]\d{1,3})?)[ \t]*(?:short[ \t]*)?tons?\b',
+                caseSensitive: false,
+              )
+              .allMatches(raw)
+              .map((m) => _amount(m[1]!))
+              .whereType<double>()
+              .where((v) => v > 0 && v <= 250)
+              .toSet();
+      if (totals.length == 1) tons = totals.single;
     }
     if (tons != null && (tons <= 0 || tons > 250)) tons = null;
     String? date;

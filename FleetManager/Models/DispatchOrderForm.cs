@@ -42,6 +42,13 @@ public static class DispatchOrderForm
 
     public static string? Prepare(JsonObject project,JsonObject? before,JsonObject input,JsonObject patch,int defaultDelay)
     {
+        // Addresses belong to the selected site; changing sites must not reuse an old address.
+        foreach(var site in new[]{"pickup","delivery"}){
+            var address=site+"Address";
+            if(input.ContainsKey(address))continue;
+            var source=before??project;
+            if(input.ContainsKey(site)&&DispatchProjectDetails.Normalize(Text(input,site))!=DispatchProjectDetails.Normalize(Text(source,site)))patch[address]="";
+        }
         // Keep the first ordered material compatible with existing job and ticket fields.
         if(input["orderMaterials"]!=null){
             if(Validate(new(){["orderMaterials"]=input["orderMaterials"]!.DeepClone()}) is {} materialError)return materialError;

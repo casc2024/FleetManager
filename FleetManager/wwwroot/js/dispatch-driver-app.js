@@ -28,7 +28,7 @@
   function jobStore() { return read(LS.jobs, {}); }
 
   /* ---------- helpers ---------- */
-  var state = { view: "jobs", token: null, photo: null, busy: false };
+  var state = { view: "jobs", token: null, photo: null, busy: false, allDates: false };
   function $(id) { return document.getElementById(id); }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -238,25 +238,34 @@
     const job=entry.job||{}, limit=assignedLoads(job);
     return ['In progress','In Transit','Completed'].includes(job.status)&&entry.order?.status!=='Cancelled'&&(limit==='—'||(entry.tickets||[]).filter(t=>t.status!=='Voided').length<Number(limit));
   }
+  function localDay() {
+    var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+  function serviceDay(entry) { return String(entry.order?.serviceDate || '').slice(0,10); }
+  function displayDay(value) { return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.slice(5,7)+'/'+value.slice(8,10)+'/'+value.slice(0,4) : 'Date not set'; }
   function jobCard(entry) {
     var j = entry.job || {}, o = entry.order || {};
     return '<button class="tvx-card" data-open="' + esc(entry.token) + '">' +
       '<div class="tvx-card-top"><span class="tvx-order">Order ' + esc(o.orderNo || "—") + '</span>' +
       '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
       '<div class="tvx-route"><span>' + esc(o.pickup || "—") + '</span><span class="tvx-arrow">→</span><span>' + esc(o.delivery || "—") + '</span></div>' +
+      '<div class="tvx-card-meta"><strong>Date: ' + esc(displayDay(serviceDay(entry))) + '</strong></div>' +
       '<div class="tvx-card-meta">' + esc(o.material || "Material from Dispatch") +
       ' · ' + assignedLoads(j) + ' load(s)' +
       (o.scheduledStart ? ' · ' + esc(o.scheduledStart) : "") + '</div>' +
       '</button>';
   }
   function renderJobs() {
-    var jobs = sortedActive();
+    var today = localDay();
+    var jobs = sortedActive().filter(e=>state.allDates || serviceDay(e)===today);
     var body = jobs.length
       ? '<div class="tvx-list">' + jobs.map(jobCard).join("") + '</div>'
-      : '<div class="tvx-empty">No assigned jobs yet.<br>New assignments appear automatically.</div>';
-    var cancelled = sortedJobs().filter(function (entry) { return entry.job && entry.job.status === 'Cancelled'; });
+      : '<div class="tvx-empty">No assigned jobs for this date.<br>New assignments appear automatically.</div>';
+    var cancelled = sortedJobs().filter(function (entry) { return entry.job && entry.job.status === 'Cancelled' && (state.allDates || serviceDay(entry)===today); });
     if (cancelled.length) body += '<h3 class="tvx-h3">Cancelled by Dispatch</h3><div class="tvx-list">' + cancelled.map(jobCard).join('') + '</div>';
-    renderShell('<h2 class="tvx-h2">Assigned jobs</h2>' + body);
+    renderShell('<h2 class="tvx-h2">'+(state.allDates?'Assigned jobs':'Today’s jobs · '+esc(displayDay(today)))+'</h2><div class="tvx-actions"><button class="tvx-ghost" id="tvxToday" aria-pressed="'+!state.allDates+'">Today</button><button class="tvx-ghost" id="tvxAllDates" aria-pressed="'+state.allDates+'">All dates</button></div>' + body);
+    $('tvxToday').onclick=()=>{state.allDates=false;renderJobs();};
+    $('tvxAllDates').onclick=()=>{state.allDates=true;renderJobs();};
     bindOpeners();
   }
   function sortedActive() {
@@ -291,7 +300,7 @@
       return '<button class="tvx-' + a[2] + '" data-status="' + a[0] + '">' + a[1] + '</button>';
     }).join("");
     var rows = [
-      ["Pickup", o.pickup], ["Delivery", o.delivery], ["Material", o.material || "From Dispatch"],
+      ["Pickup", o.pickup], ["Pickup address", o.pickupAddress], ["Drop-off", o.delivery], ["Drop-off address", o.deliveryAddress], ["Material", o.material || "From Dispatch"],
       ["Scheduled", o.scheduledStart], ["Loads", (tickets.filter(t=>t.status!=='Voided').length) + " / " + assignedLoads(j)],
       ["Truck", j.truck], ["Instructions", o.instructions]
     ].filter(function (r) { return r[1]; }).map(function (r) {
@@ -317,6 +326,7 @@
       '<div class="tvx-detail-head"><span class="tvx-order">Order ' + esc(o.orderNo || "—") + '</span>' +
       '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
       (actions ? '<div class="tvx-actions">' + actions + '</div>' : "") +
+      '<a class="tvx-back" href="#tvxMessages">Messages with Dispatch ↓</a>' +
       '<section class="tvx-panel">' + rows + '</section>' +
       capture +
       '<h3 class="tvx-h3">Tickets</h3>' + ticketRows +
@@ -352,10 +362,25 @@
       '<button type="button" class="tvx-primary" id="tvxSaveTicket">Submit ticket</button>' +
       '</section>';
   }
+  function messageThread(messages) {
+    return messages.length ? messages.map(function (m) {
+      var own = String(m.sender || '').indexOf('driver:') === 0;
+      return '<article class="tvx-message' + (own ? ' own' : '') + '"><strong>' +
+        esc(own ? 'You' : 'Dispatch') + '</strong><time>' + esc(fmtDateTime(m.created_at)) +
+        '</time><p>' + esc(m.body) + '</p></article>';
+    }).join('') : '<p class="tvx-empty sm">No messages yet. You can send a message to Dispatch below.</p>';
+  }
+  function updateMessageThread(entry) {
+    var thread = $("tvxMessages"); if (!thread) return;
+    var html = messageThread(entry.messages || []);
+    if (thread.innerHTML !== html) thread.innerHTML = html;
+  }
   function messageCard(o, j) {
+    var entry = jobStore()[state.token] || {};
     return '<section class="tvx-panel">' +
-      '<h3 class="tvx-h3">Message Dispatch</h3>' +
-      '<textarea id="tvxMsg" class="tvx-in" rows="2" maxlength="1000" placeholder="Send a note to Dispatch"></textarea>' +
+      '<h3 class="tvx-h3">Messages with Dispatch</h3>' +
+      '<div id="tvxMessages" class="tvx-messages" role="log" aria-live="polite" aria-label="Conversation with Dispatch">' + messageThread(entry.messages || []) + '</div>' +
+      '<textarea id="tvxMsg" class="tvx-in" rows="2" maxlength="1600" aria-label="Message to Dispatch" placeholder="Send a note to Dispatch"></textarea>' +
       '<button type="button" class="tvx-ghost" id="tvxSendMsg">Send message</button>' +
       '</section>';
   }
@@ -398,11 +423,15 @@
     var save = $("tvxSaveTicket"); if (save) save.addEventListener("click", submitTicket);
     var send = $("tvxSendMsg");
     if (send) send.addEventListener("click", function () {
-      var body = ($("tvxMsg").value || "").trim(); if (!body) { toast("Type a message first.", true); return; }
+      var input = $("tvxMsg"), token = state.token;
+      var body = (input.value || "").trim(); if (!body) { toast("Type a message first.", true); return; }
       send.disabled = true;
-      api("/mobile/" + encodeURIComponent(state.token) + "/message", {
+      api("/mobile/" + encodeURIComponent(token) + "/message", {
         method: "POST", body: { orderId: o.id, jobId: j.id, body: body, sendSms: false }
-      }).then(function () { toast("Message sent to Dispatch."); $("tvxMsg").value = ""; send.disabled = false; })
+      }).then(function () {
+        input.value = ""; send.disabled = false; toast("Message sent to Dispatch.");
+        return loadJob(token).then(function (entry) { if (state.token === token) updateMessageThread(entry); });
+      })
         .catch(function (e) { toast(e.message, true); send.disabled = false; });
     });
   }
@@ -448,26 +477,17 @@
 
   /* ---------- history ---------- */
   function renderHistory() {
-    var all = [];
-    sortedJobs().forEach(function (e) {
-      (e.tickets || []).forEach(function (t) {
-        all.push({ t: t, order: (e.order || {}).orderNo, token: e.token });
-      });
+    var today = localDay();
+    var jobs = sortedJobs().filter(function (entry) { var day=serviceDay(entry);return /^\d{4}-\d{2}-\d{2}$/.test(day) && day < today; });
+    jobs.sort(function(a,b){return serviceDay(b).localeCompare(serviceDay(a)) || (b.job.id||0)-(a.job.id||0);});
+    var previous='', body='';
+    jobs.forEach(function(entry){
+      var day=serviceDay(entry);
+      if(day!==previous){body+='<h3 class="tvx-h3">'+esc(displayDay(day))+'</h3>';previous=day;}
+      body+=jobCard(entry)+'<p class="tvx-sub sm">'+(entry.tickets||[]).filter(t=>t.status!=='Voided').length+' ticket(s) · Open job to view tickets</p>';
     });
-    all.sort(function (a, b) { return (b.t.id || 0) - (a.t.id || 0); });
-    var body = all.length ? '<div class="tvx-list">' + all.map(function (r) {
-      var t = r.t;
-      var thumb = t.hasPhoto
-        ? '<img class="tvx-thumb" src="' + API + '/mobile/' + encodeURIComponent(r.token) + '/photo/' + t.id + '" alt="ticket photo">'
-        : '<div class="tvx-thumb none">no photo</div>';
-      return '<div class="tvx-ticket">' + thumb +
-        '<div class="tvx-ticket-body"><b>Order ' + esc(r.order || "—") + '</b>' +
-        '<span>Ticket #' + esc(t.ticketNumber || "—") + ' · Load ' + (t.loadNo || "—") + '</span>' +
-        '<span>' + tons(t.netTons) + ' net tons</span>' +
-        '<span class="tvx-muted">' + fmtDateTime(t.createdAt) + '</span></div></div>';
-    }).join("") + '</div>' : '<div class="tvx-empty">No tickets yet.</div>';
-    renderShell('<h2 class="tvx-h2">Ticket history</h2>' +
-      '<p class="tvx-sub sm">Each ticket shows its order number and the photo you uploaded.</p>' + body);
+    renderShell('<h2 class="tvx-h2">Previous jobs</h2><p class="tvx-sub sm">Jobs from previous service dates, including jobs without tickets.</p>'+(body||'<div class="tvx-empty">No jobs from previous days.</div>'));
+    bindOpeners();
   }
 
   /* ---------- timesheets ---------- */
@@ -546,6 +566,8 @@
       } else if (state.view === 'jobs' || state.view === 'history' ||
                  (state.view === 'job' && jobs[state.token].job.status !== previousStatus)) {
         render();
+      } else if (state.view === 'job') {
+        updateMessageThread(jobs[state.token]);
       }
     }).catch(function () {}); // Keep the last verified list while offline.
   }

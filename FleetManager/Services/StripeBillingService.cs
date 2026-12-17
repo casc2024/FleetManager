@@ -46,7 +46,7 @@ public sealed class StripeBillingService
         row["updatedAt"]=DateTimeOffset.UtcNow.ToString("O");row["updatedBy"]=actor;
         await Exec(cn,tx,"UPDATE dispatch.service_subscription SET data=@d::jsonb,updated_at=now() WHERE id=@mode",("mode",Live?2:1),("d",row.ToJsonString()));
     }
-    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=planAmount,["currency"]="USD",["interval"]=planInterval,["intervalCount"]=planIntervalCount,["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!=""};
+    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=planAmount,["currency"]="USD",["interval"]=planInterval,["intervalCount"]=planIntervalCount,["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!="",["canCancel"]=Configured&&Cancellable(row)};
     public Task<JsonObject> Status(CancellationToken ct)=>!Configured?Task.FromResult(View(new(){["status"]="not_configured"})):Use((_,_,r,_)=>Task.FromResult(View(r)),ct);
     static string Id(JsonNode? node)=>node is JsonObject o?Text(o,"id"):node?.ToString()??"";
     static string SafeId(string value){if(value.Length is <3 or >200||value.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'))throw new BillingUnavailableException("Stripe returned an invalid identifier.");return Uri.EscapeDataString(value);}
@@ -111,6 +111,14 @@ public sealed class StripeBillingService
             var url=Hosted(session,"checkout.stripe.com");row["checkout"]=Text(session,"id");row["checkoutPrice"]=price;row["status"]="checkout_pending";await Save(cn,tx,row,actor);return new JsonObject{["url"]=url};
         },ct);
     }
+    static bool Cancellable(JsonObject row)=>Text(row,"customer")!=""&&Text(row,"subscription")!=""&&!Closed(Text(row,"status"))&&Text(row,"status")!="checkout_pending"&&!Flag(row,"cancelAtPeriodEnd");
+    public async Task<JsonObject> CancelPortal(string actor,CancellationToken ct){Require();return await Use(async(cn,tx,row,token)=>{
+        await Refresh(row,token);
+        if(!Cancellable(row))throw new BillingUnavailableException(Flag(row,"cancelAtPeriodEnd")?"Cancellation is already scheduled. Refresh payment status to see its effective date.":"There is no current subscription to cancel. Refresh payment status.");
+        await Save(cn,tx,row,actor);
+        var session=await Stripe("billing_portal/sessions",token,new(){["customer"]=Text(row,"customer"),["return_url"]=baseUrl+"/dispatch?settings=billing",["flow_data[type]"]="subscription_cancel",["flow_data[subscription_cancel][subscription]"]=Text(row,"subscription"),["flow_data[after_completion][type]"]="redirect",["flow_data[after_completion][redirect][return_url]"]=baseUrl+"/dispatch?settings=billing"});
+        return new JsonObject{["url"]=Hosted(session,"billing.stripe.com")};
+    },ct);}
     public async Task<JsonObject> Portal(string actor,CancellationToken ct){Require();return await Use(async(_,_,row,token)=>{
         if(Text(row,"customer")=="")throw new BillingUnavailableException("Subscribe before opening the billing portal.");
         var session=await Stripe("billing_portal/sessions",token,new(){["customer"]=Text(row,"customer"),["return_url"]=baseUrl+"/dispatch?settings=billing"});return new JsonObject{["url"]=Hosted(session,"billing.stripe.com")};

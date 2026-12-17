@@ -33,11 +33,10 @@ class NativeDeviceServices implements DeviceServices {
       throw AppFailure(switch (e.code) {
         'camera_access_denied' => 'Android did not allow camera access. Enable it in TERVOX Driver settings.',
         'photo_access_denied' => 'Android did not allow access to the selected image. Select it again.',
-        'already_active' => 'An image picker is already open. Close it before trying again.',
-        'no_available_camera' =>
-          'Android cannot find an available camera app.',
-        _ =>
-          'Android could not return the image (${e.code}). Select it again.',
+        'already_active' =>
+          'An image picker is already open. Close it before trying again.',
+        'no_available_camera' => 'Android cannot find an available camera app.',
+        _ => 'Android could not return the image (${e.code}). Select it again.',
       });
     }
     if (selected == null) return null;
@@ -90,6 +89,11 @@ class NativeDeviceServices implements DeviceServices {
             ),
       );
       raw = ordered.isEmpty ? recognized.text : ordered;
+      final orderedValues = TicketParser.parse(raw);
+      final originalValues = TicketParser.parse(recognized.text);
+      int score(TicketSuggestions values) =>
+          (values.number == null ? 0 : 1) + (values.tons == null ? 0 : 1);
+      if (score(originalValues) > score(orderedValues)) raw = recognized.text;
     } on TimeoutException {
       ocrError = 'The photo is loaded, but reading took too long. You can select it again or fill in the details manually.';
     } on PlatformException catch (e) {

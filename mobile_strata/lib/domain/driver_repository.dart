@@ -14,6 +14,7 @@ abstract interface class DriverRepository {
   Future<void> changeStatus(DriverSession session, String status);
   Future<void> sendMessage(DriverSession session, String message);
   Future<Uint8List> photo(DriverSession session, int ticketId);
+  Future<void> voidTicket(DriverSession session, int ticketId, int revision);
   Future<void> queueTicket(DriverSession session, Json payload);
   Future<void> queueLocation(DriverSession session, DeviceFix fix);
   Future<List<PendingOperation>> pending();

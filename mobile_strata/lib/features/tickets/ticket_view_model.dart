@@ -54,7 +54,8 @@ class TicketViewModel extends ChangeNotifier {
     } on AppFailure catch (e) {
       error = e.message;
     } catch (_) {
-      error = 'The image could not be read. Check camera and photo permissions.';
+      error =
+          'The image could not be read. Check camera and photo permissions.';
     } finally {
       if (!_disposed && sequence == _sequence) {
         busy = false;
@@ -105,6 +106,22 @@ class TicketViewModel extends ChangeNotifier {
     String tare = '',
   }) async {
     if (saving || busy) return false;
+    if (!job.canCapture) {
+      error = job.loadsFull
+          ? 'All assigned loads already have tickets. Contact Dispatch for an additional load.'
+          : 'This job is not available for ticket capture.';
+      _notify();
+      return false;
+    }
+    final queued = (await repository.pending())
+        .where((op) => op.sessionId == session.id && op.kind == 'ticket')
+        .length;
+    if (job.assignedLoads != null &&
+        job.activeTicketCount + queued >= job.assignedLoads!) {
+      error = 'All assigned loads already have tickets or pending submissions. Sync before adding another.';
+      _notify();
+      return false;
+    }
     error = null;
     final value = ticketNumber.trim(),
         net = double.tryParse(tons.trim()),
@@ -165,7 +182,8 @@ class TicketViewModel extends ChangeNotifier {
       error = e.message;
       return false;
     } catch (_) {
-      error = 'The ticket could not be saved securely. Keep the image and retry.';
+      error =
+          'The ticket could not be saved securely. Keep the image and retry.';
       return false;
     } finally {
       saving = false;

@@ -68,12 +68,10 @@ class _TicketScreenState extends State<TicketScreen> {
     if (s == null) return;
     _number.text = s.number ?? '';
     _tons.text = s.tons?.toStringAsFixed(3) ?? '';
-    _gross.text = s.grossLb?.toString() ?? '';
-    _tare.text = s.tareLb?.toString() ?? '';
-    _date.text = s.date == null
-        ? ''
-        : DateFormat('MM/dd/yyyy').format(DateTime.parse(s.date!));
-    _time.text = s.time ?? '';
+    _gross.clear();
+    _tare.clear();
+    _date.clear();
+    _time.clear();
   }
 
   Future<void> _pick(bool camera) async {
@@ -430,11 +428,13 @@ class _TicketScreenState extends State<TicketScreen> {
                 'Pickup Site',
                 text(model.job.order, 'pickup'),
                 fence: jsonObject(model.job.order['pickupFence']),
+                fullAddress: text(model.job.order, 'pickupAddress'),
               ),
               SiteLink(
                 'Dropoff Site',
                 text(model.job.order, 'delivery'),
                 fence: jsonObject(model.job.order['deliveryFence']),
+                fullAddress: text(model.job.order, 'deliveryAddress'),
               ),
               DetailLine(
                 'Driver / Equipment',
