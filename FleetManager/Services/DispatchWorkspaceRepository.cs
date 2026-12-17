@@ -101,6 +101,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@id FOR UPDATE",ct,("id",id))).OfType<JsonObject>().FirstOrDefault();
         if(before==null)return Resultado.Mal("Project not found.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket t JOIN dispatch.dispatch_order o ON o.id_order=t.id_order WHERE o.project_id=@id",ct,("id",id))>0)return Resultado.Mal("A project with tickets cannot be deleted, including pending, rejected or voided tickets. Deactivate the project to preserve its history.");
         if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.dispatch_order WHERE project_id=@id",ct,("id",id))>0)return Resultado.Mal("A project with orders cannot be deleted. Change its status instead.");
         await Execute(cn,tx,"DELETE FROM dispatch.project WHERE id_project=@id",ct,("id",id));await Audit(cn,tx,"project",id,before,null,user,ip,ct,project:id);await tx.CommitAsync(ct);return Resultado.Bien("Project deleted.");
     }
