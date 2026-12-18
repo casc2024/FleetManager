@@ -8,7 +8,7 @@ namespace FleetManager.Controllers;
 public sealed class DispatchBillingController(StripeBillingService billing,ILogger<DispatchBillingController> logger):ControllerBase
 {
     async Task<IActionResult> Admin(Func<Task<object>> work){
-        if(User.Usuario()?.IsAdmin!=true)return StatusCode(403,new{mensaje="Only company administrators can manage service billing."});
+        if(!User.IsInRole(IdentidadApp.RolAdmin)||User.Usuario()?.CompanyId!=1)return StatusCode(403,new{mensaje="Only company administrators can manage service billing."});
         try{return Ok(await work());}catch(Exception e)when(e is not OperationCanceledException){logger.LogWarning("Billing request unavailable. Type {Type}; reference {Reference}",e.GetType().Name,HttpContext.TraceIdentifier);return StatusCode(503,new{mensaje=e is BillingUnavailableException?e.Message:"Billing is temporarily unavailable. Your subscription has not been confirmed. Retry shortly.",reference=HttpContext.TraceIdentifier});}
     }
     [HttpGet]public Task<IActionResult> Status(CancellationToken ct)=>Admin(async()=>await billing.Status(ct));

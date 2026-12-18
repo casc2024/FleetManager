@@ -147,3 +147,6 @@ textarea.tvx-in { resize: vertical; }
 .tvx-message.own { background: #f6f8fa; border-left-color: #8296a8; }
 .tvx-message time { display: block; font-size: 12px; color: var(--tvx-muted); margin-top: 4px; }
 .tvx-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
+
+/* Direct navigation from the assigned pickup and drop-off locations. */
+.tvx-map-link{color:#17618a;text-decoration:underline;text-underline-offset:3px;display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;min-height:44px;overflow-wrap:anywhere}.tvx-map-link:focus-visible{outline:3px solid #17618a;outline-offset:3px}

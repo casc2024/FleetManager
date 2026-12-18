@@ -317,11 +317,12 @@
       return '<button class="tvx-' + a[2] + '" data-status="' + a[0] + '">' + a[1] + '</button>';
     }).join("");
     var rows = [
-      ["Pickup", o.pickup], ["Pickup address", o.pickupAddress], ["Drop-off", o.delivery], ["Drop-off address", o.deliveryAddress], ["Material", o.material || "From Dispatch"],
+      ["Pickup", o.pickup, "pickup"], ["Pickup address", o.pickupAddress, "pickup"], ["Drop-off", o.delivery, "delivery"], ["Drop-off address", o.deliveryAddress, "delivery"], ["Material", o.material || "From Dispatch"],
       ["Scheduled", o.scheduledStart], ["Loads", (tickets.filter(t=>t.status!=='Voided').length) + " / " + assignedLoads(j)],
       ["Truck", j.truck], ["Instructions", o.instructions]
     ].filter(function (r) { return r[1]; }).map(function (r) {
-      return '<div class="tvx-row"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
+      var value = r[2] ? window.DispatchDriverMaps.link(o[r[2]], o[r[2]+'Address'], r[1], r[2]) : esc(r[1]);
+      return '<div class="tvx-row"><span>' + esc(r[0]) + '</span><b>' + value + '</b></div>';
     }).join("");
 
     var canCapture = captureAvailable(entry);

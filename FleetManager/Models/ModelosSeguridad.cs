@@ -4,6 +4,8 @@ namespace FleetManager.Models;
 public class AppUser
 {
     public long IdUser { get; set; }
+    public long CompanyId { get; set; } = 1;
+    public bool DirectoryManaged { get; set; }
     public string Username { get; set; } = "";
     public string FirstName { get; set; } = "";
     public string LastName { get; set; } = "";
@@ -88,6 +90,8 @@ public class QuoteEmailRequest
 public class SessionUser
 {
     public long IdUser { get; set; }
+    public long CompanyId { get; set; } = 1;
+    public bool DirectoryManaged { get; set; }
     public string Username { get; set; } = "";
     public string Name { get; set; } = "";
     public string Email { get; set; } = "";

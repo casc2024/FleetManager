@@ -61,6 +61,8 @@ builder.Services.AddSingleton<IMaterialIqRepositorio, MaterialIqRepositorioPostg
 
 // Dispatch & Ticket Management (esquema "dispatch", nuevo): órdenes de despacho + SMS (Twilio) + tickets
 builder.Services.AddSingleton<IDispatchRepositorio, DispatchRepositorioPostgres>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<DispatchTenantScope>();
 builder.Services.AddSingleton<DispatchWorkspaceRepository>();
 builder.Services.AddSingleton<StripeBillingService>();
 builder.Services.AddHttpClient("StripeBilling").ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
@@ -90,6 +92,7 @@ if (!app.Environment.IsDevelopment())
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+app.UseMiddleware<DispatchDirectorySecurity>();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGet("/error", () => Results.Problem("Unexpected error"));

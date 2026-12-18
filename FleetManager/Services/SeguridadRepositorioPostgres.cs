@@ -67,7 +67,7 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
 
         await using var cn = await AbrirAsync(ct);
         await using var cmd = new NpgsqlCommand(@"
-            SELECT id_user, username, first_name, last_name, email, phone, document_number, is_admin, can_quotes, can_materialiq, can_dispatch, password_hash
+            SELECT id_user, username, first_name, last_name, email, phone, document_number, is_admin, can_quotes, can_materialiq, can_dispatch, password_hash,COALESCE((to_jsonb(app_user)->>'company_id')::bigint,1),COALESCE((to_jsonb(app_user)->>'directory_managed')::boolean,false)
             FROM seguridad.app_user
             WHERE lower(username) = lower(@u) AND is_active
             LIMIT 1", cn);
@@ -91,7 +91,8 @@ public class SeguridadRepositorioPostgres : ISeguridadRepositorio
             IsAdmin = rd.GetBoolean(7),
             CanQuotes = rd.GetBoolean(8),
             CanMaterialiq = rd.GetBoolean(9),
-            CanDispatch = rd.GetBoolean(10)
+            CanDispatch = rd.GetBoolean(10),
+            CompanyId=rd.GetInt64(12),DirectoryManaged=rd.GetBoolean(13)
         };
     }
 

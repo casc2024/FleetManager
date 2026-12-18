@@ -46,7 +46,7 @@ public sealed class StripeBillingService
         row["updatedAt"]=DateTimeOffset.UtcNow.ToString("O");row["updatedBy"]=actor;
         await Exec(cn,tx,"UPDATE dispatch.service_subscription SET data=@d::jsonb,updated_at=now() WHERE id=@mode",("mode",Live?2:1),("d",row.ToJsonString()));
     }
-    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=planAmount,["currency"]="USD",["interval"]=planInterval,["intervalCount"]=planIntervalCount,["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!="",["canCancel"]=Configured&&Cancellable(row)};
+    JsonObject View(JsonObject row)=>new(){["configured"]=Configured,["amount"]=planAmount,["currency"]="USD",["interval"]=planInterval,["intervalCount"]=planIntervalCount,["testMode"]=!Live,["status"]=Text(row,"status") is {Length:>0} s?s:"inactive",["periodEnd"]=row["periodEnd"]?.DeepClone(),["cancelAtPeriodEnd"]=Flag(row,"cancelAtPeriodEnd"),["cancelAt"]=row["cancelAt"]?.DeepClone(),["endedAt"]=row["endedAt"]?.DeepClone(),["cancellationScheduled"]=Text(row,"status")!="canceled"&&(Flag(row,"cancelAtPeriodEnd")||Text(row,"cancelAt")!=""),["updatedAt"]=row["updatedAt"]?.DeepClone(),["canSubscribe"]=Configured&&(Closed(Text(row,"status"))||Text(row,"status")=="checkout_pending"),["canManage"]=Configured&&Text(row,"customer")!="",["canCancel"]=Configured&&Cancellable(row)};
     public Task<JsonObject> Status(CancellationToken ct)=>!Configured?Task.FromResult(View(new(){["status"]="not_configured"})):Use((_,_,r,_)=>Task.FromResult(View(r)),ct);
     static string Id(JsonNode? node)=>node is JsonObject o?Text(o,"id"):node?.ToString()??"";
     static string SafeId(string value){if(value.Length is <3 or >200||value.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'))throw new BillingUnavailableException("Stripe returned an invalid identifier.");return Uri.EscapeDataString(value);}
@@ -71,6 +71,9 @@ public sealed class StripeBillingService
             var existing=await Stripe("subscriptions/"+SafeId(Text(state,"subscription")),ct);if(!Closed(Text(existing,"status")))return false;
         }
         state["customer"]=customer;state["subscription"]=Text(sub,"id");state["status"]=Text(sub,"status");state["cancelAtPeriodEnd"]=Flag(sub,"cancel_at_period_end");
+        foreach(var (target,source) in new[]{("cancelAt","cancel_at"),("endedAt","ended_at")}){
+            var stamp=Number(sub,source);state[target]=stamp is >0?DateTimeOffset.FromUnixTimeSeconds((long)stamp.Value).ToString("O"):null;
+        }
         var period=Number(sub,"current_period_end")??Number(item,"current_period_end");state["periodEnd"]=period is >0?DateTimeOffset.FromUnixTimeSeconds((long)period.Value).ToString("O"):null;return true;
     }
     async Task Refresh(JsonObject row,CancellationToken ct){
@@ -111,7 +114,7 @@ public sealed class StripeBillingService
             var url=Hosted(session,"checkout.stripe.com");row["checkout"]=Text(session,"id");row["checkoutPrice"]=price;row["status"]="checkout_pending";await Save(cn,tx,row,actor);return new JsonObject{["url"]=url};
         },ct);
     }
-    static bool Cancellable(JsonObject row)=>Text(row,"customer")!=""&&Text(row,"subscription")!=""&&!Closed(Text(row,"status"))&&Text(row,"status")!="checkout_pending"&&!Flag(row,"cancelAtPeriodEnd");
+    static bool Cancellable(JsonObject row)=>Text(row,"customer")!=""&&Text(row,"subscription")!=""&&!Closed(Text(row,"status"))&&Text(row,"status")!="checkout_pending"&&!Flag(row,"cancelAtPeriodEnd")&&Text(row,"cancelAt")=="";
     public async Task<JsonObject> CancelPortal(string actor,CancellationToken ct){Require();return await Use(async(cn,tx,row,token)=>{
         await Refresh(row,token);
         if(!Cancellable(row))throw new BillingUnavailableException(Flag(row,"cancelAtPeriodEnd")?"Cancellation is already scheduled. Refresh payment status to see its effective date.":"There is no current subscription to cancel. Refresh payment status.");

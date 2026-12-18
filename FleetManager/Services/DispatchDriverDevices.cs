@@ -30,7 +30,7 @@ public partial class DispatchWorkspaceRepository
         var code=NormalizeCode(req.PairingToken);
         if(Regex.IsMatch(code,"^[0-9A-F]{64}$"))code=code.ToLowerInvariant(); // Existing native activation/OTP credentials.
         if(req.InstallationId==Guid.Empty||req.Platform is not ("android" or "ios" or "web")||!Regex.IsMatch(code,"^(?:[0-9A-Z]{12}|[0-9a-f]{64})$"))return null;
-        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        await using var cn=await OpenForSecret("pairing",HashSecret(code),ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var driver=await Scalar(cn,tx,"SELECT COALESCE((SELECT p.id_driver FROM dispatch.driver_pairing p JOIN dispatch.driver d USING(id_driver) WHERE token_hash=@hash AND consumed_at IS NULL AND expires_at>now() AND d.is_active FOR UPDATE OF p),0)",ct,("hash",HashSecret(code)));
         if(driver==0)return null;
         if(req.Platform=="web")await EnsureDriverWebPlatform(cn,tx,ct);

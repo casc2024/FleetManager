@@ -23,7 +23,7 @@ public partial class DispatchWorkspaceRepository
         if(next=="Unassigned"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",id))>0))return Resultado.Mal("Started or ticketed jobs require an audited correction, not ordinary unassignment.");
         var patch=new JsonObject{["status"]=next,["transitionReason"]=reason};
         if(next=="Cancelled"){patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;}
-        if(next=="Unassigned"){patch["driverId"]=null;patch["truck"]="";patch["trailer"]="";patch["releasedAt"]=null;patch["releasedBy"]=null;}
+        if(next=="Unassigned"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["truck"]="";patch["trailer"]="";patch["releasedAt"]=null;patch["releasedBy"]=null;}
         if(next=="Completed")patch["endAt"]=DateTimeOffset.UtcNow.ToString("O");
         var after=Merge("job",before,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,id_driver=CASE WHEN @clear THEN NULL ELSE id_driver END,is_legacy=false,token=CASE WHEN @revoke THEN @token ELSE token END,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("clear",next=="Unassigned"),("revoke",next is "Unassigned" or "Cancelled"),("token",Guid.NewGuid().ToString("N")),("u",user),("j",id));

@@ -35,10 +35,12 @@ public interface IDispatchRepositorio
 public class DispatchRepositorioPostgres : IDispatchRepositorio
 {
     private readonly string _cadena;
+    private readonly DispatchTenantScope? _tenant;
     private readonly ILogger<DispatchRepositorioPostgres> _log;
 
-    public DispatchRepositorioPostgres(IConfiguration config, ILogger<DispatchRepositorioPostgres> log)
+    public DispatchRepositorioPostgres(IConfiguration config, ILogger<DispatchRepositorioPostgres> log,DispatchTenantScope? tenant=null)
     {
+        _tenant=tenant;
         _cadena = FlotaRepositorioPostgres.ConstruirCadenaConexion(config);
         _log = log;
     }
@@ -47,11 +49,11 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
     private static readonly Regex RePhone = new(@"^[0-9 +()\-]{7,20}$", RegexOptions.Compiled);
     private const decimal MaxLb = 500_000m, MaxRate = 1_000_000m;
 
-    private async Task<NpgsqlConnection> AbrirAsync(CancellationToken ct)
+    private async Task<NpgsqlConnection> AbrirAsync(CancellationToken ct,string? kind=null,string? secret=null)
     {
         var cn = new NpgsqlConnection(_cadena);
         await cn.OpenAsync(ct);
-        return cn;
+        try{if(_tenant!=null)await _tenant.Apply(cn,ct,kind,secret);return cn;}catch{await cn.DisposeAsync();throw;}
     }
 
     public async Task VerificarConexionAsync(CancellationToken ct = default)
@@ -132,6 +134,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         System.Text.Json.Nodes.JsonObject? before=null;
         if(req.IdDriver is >0){await using var lookup=new NpgsqlCommand("SELECT jsonb_build_object('name',name,'phone',phone,'isActive',is_active,'profile',profile)::text FROM dispatch.driver WHERE id_driver=@id FOR UPDATE",cn,tx);lookup.Parameters.AddWithValue("id",req.IdDriver.Value);var stored=await lookup.ExecuteScalarAsync(ct);if(stored is not string json)return Resultado.Mal("Driver not found.");before=System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();}
         var profile=before?["profile"]?.DeepClone()?.AsObject()??new System.Text.Json.Nodes.JsonObject();
+        if(profile["directoryUserId"]!=null)return Resultado.Mal("This driver is managed in Settings / Users. Update its individual user and equipment there.");
         if(first!=null){profile["firstName"]=first;profile["lastName"]=last;}else if(req.Name!=null&&before?["name"]?.ToString()!=name){profile.Remove("firstName");profile.Remove("lastName");}
         if(req.Email!=null)profile["email"]=email??"";
         if(zone!=null)profile["timeZone"]=zone;
@@ -546,7 +549,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         var text = (body ?? "").Trim();
         var cmdWord = text.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToUpperInvariant() ?? "";
 
-        await using var cn = await AbrirAsync(ct);
+        await using var cn = await AbrirAsync(ct,"phone",phone??"");
 
         // Find the driver's most recent open order.
         long? idOrder = null; string? orderNo = null, token = null, status = null;

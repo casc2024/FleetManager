@@ -12,8 +12,10 @@ public partial class DispatchWorkspaceRepository
 {
     readonly string connection;
     readonly int defaultGeofenceDelay;
-    public DispatchWorkspaceRepository(IConfiguration cfg){connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);defaultGeofenceDelay=DispatchOrderForm.DefaultDelay(cfg["Dispatch:GeofenceExitDelaySeconds"]);}
-    async Task<NpgsqlConnection> Open(CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);return cn;}
+    readonly DispatchTenantScope? tenant;
+    public DispatchWorkspaceRepository(IConfiguration cfg,DispatchTenantScope? tenant=null){this.tenant=tenant;connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);defaultGeofenceDelay=DispatchOrderForm.DefaultDelay(cfg["Dispatch:GeofenceExitDelaySeconds"]);}
+    async Task<NpgsqlConnection> Open(CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);try{if(tenant!=null)await tenant.Apply(cn,ct);return cn;}catch{await cn.DisposeAsync();throw;}}
+    async Task<NpgsqlConnection> OpenForSecret(string kind,string secret,CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);try{if(tenant!=null)await tenant.Apply(cn,ct,kind,secret);return cn;}catch{await cn.DisposeAsync();throw;}}
     static NpgsqlCommand Command(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,params (string Key,object? Value)[] args){var cmd=new NpgsqlCommand(sql,cn,tx);foreach(var a in args)cmd.Parameters.AddWithValue(a.Key,a.Value??DBNull.Value);return cmd;}
     static async Task<JsonArray> Rows(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);await using var rd=await cmd.ExecuteReaderAsync(ct);var rows=new JsonArray();while(await rd.ReadAsync(ct))rows.Add(JsonNode.Parse(rd.GetString(0)));return rows;}
     static async Task Execute(NpgsqlConnection cn,NpgsqlTransaction tx,string sql,CancellationToken ct,params (string Key,object? Value)[] args){await using var cmd=Command(cn,tx,sql,args);await cmd.ExecuteNonQueryAsync(ct);}
@@ -46,7 +48,7 @@ public partial class DispatchWorkspaceRepository
         var orders=await Rows(cn,tx,OrderSelect+" ORDER BY o.id_order DESC",ct);
         var jobs=await Rows(cn,tx,JobSelect+" ORDER BY j.id_job",ct);
         var tickets=await Rows(cn,tx,TicketSelect+" ORDER BY t.id_ticket",ct);
-        var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active,'firstName',profile->>'firstName','lastName',profile->>'lastName','email',profile->>'email','timeZone',COALESCE(profile->>'timeZone','America/Chicago'))::text FROM dispatch.driver ORDER BY name",ct);
+        var drivers=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'name',name,'phone',phone,'active',is_active,'directoryUserId',profile->'directoryUserId','vendorId',profile->'vendorId','vendorName',profile->>'vendorName','truckId',profile->'truckId','trailerId',profile->'trailerId','firstName',profile->>'firstName','lastName',profile->>'lastName','email',profile->>'email','timeZone',COALESCE(profile->>'timeZone','America/Chicago'))::text FROM dispatch.driver ORDER BY name",ct);
         var locations=await Rows(cn,tx,"SELECT DISTINCT ON(id_job) jsonb_build_object('jobId',id_job,'latitude',latitude,'longitude',longitude,'accuracy',accuracy,'recordedAt',coalesce(captured_at,recorded_at))::text FROM dispatch.location ORDER BY id_job,coalesce(captured_at,recorded_at) DESC,id_location DESC",ct);
         Decorate(projects,orders,jobs,tickets);
         var materials=await ReadMaterials(cn,tx,ct);
@@ -87,7 +89,7 @@ public partial class DispatchWorkspaceRepository
         var patch=(JsonObject)req.Data.DeepClone();if(await ResolveProjectCustomer(cn,tx,before,req.Data,patch,ct) is {} customerError)return Resultado.Mal(customerError);
         if(patch.ContainsKey("vendor")&&Text(patch,"vendor")!=""&&Text(patch,"vendor")!=Text(before??new(),"vendor")){
             var vendors=await ReadAccounts(cn,tx,ct);
-            if(!vendors.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&Text(a,"type")=="Vendor"&&Text(a,"name")==Text(patch,"vendor")))return Resultado.Mal("Select a Vendor account from Settings / Accounts.");
+            if(!vendors.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&DispatchAccount.IsVendor(a)&&Text(a,"name")==Text(patch,"vendor")))return Resultado.Mal("Select a Vendor account from Settings / Accounts.");
         }
         var after=Merge("project",before,patch);await ApplyConfiguredFences(cn,tx,before,after,await ReadConfiguration(cn,tx,ct),ct);if(Validate("project",after) is {} error)return Resultado.Mal(error);
         long id;
@@ -129,7 +131,7 @@ public partial class DispatchWorkspaceRepository
         var configuration=await ReadConfiguration(cn,tx,ct);if(before==null&&!req.Data.ContainsKey("geofenceDelaySeconds")&&Number(configuration,"revision")>0)patch["geofenceDelaySeconds"]=configuration["exitDelay"]?.DeepClone();
         if(DispatchOrderForm.Prepare(project,before,req.Data,patch,(int)(Number(configuration,"exitDelay")??defaultGeofenceDelay)) is {} formError)return Resultado.Mal(formError);
         if(before==null&&!patch.ContainsKey("status"))patch["status"]="Assigned";
-        var after=Merge("order",before??selected.Defaults,patch);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        patch["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);var after=Merge("order",before??selected.Defaults,patch);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
         TruckPlan? plan=null;
         if(after.ContainsKey("truckCount")){
             var calculated=DispatchTruckPlan.Calculate(after);if(calculated.Error!=null)return Resultado.Mal(calculated.Error);plan=calculated.Plan;
@@ -177,6 +179,7 @@ public partial class DispatchWorkspaceRepository
             if(calculation.Error!=null)return Resultado.Mal(calculation.Error);after["plannedLoads"]=calculation.Plan!.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
         }
         if(before!=null&&DispatchTruckPlan.Released(before)&&Text(before,"startAt")==""&&new[]{"scheduledStart","requestedQuantity","running","material","pickup","delivery","customerRate","vendorRate","driverRate","truck","trailer"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["status"]="Assigned";after["releasedAt"]=null;after["releasedBy"]=null;}
+        if(await ApplyDriverDirectoryDefaults(cn,tx,after,req.Data,before,ct) is {} directoryError)return Resultado.Mal(directoryError);
         if(Validate("job",after) is {} error)return Resultado.Mal(error);
         if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");
         if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendorRatePending","driverRatePending","status"}.Any(k=>k.EndsWith("RateType",StringComparison.Ordinal)?RateBasis(before,k[..^4])!=RateBasis(after,k[..^4]):k.EndsWith("RatePending",StringComparison.Ordinal)?Flag(before,k)!=Flag(after,k):!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
@@ -200,7 +203,7 @@ public partial class DispatchWorkspaceRepository
     }
     static async Task<string?> AssignmentConflict(NpgsqlConnection cn,NpgsqlTransaction tx,JsonObject order,JsonObject after,long jobId,CancellationToken ct)
     {
-        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND j.id_driver IS NOT NULL AND o.workspace_data->>'serviceDate'=@day AND j.data->>'status' NOT IN ('Unassigned','Declined','Completed','Cancelled') AND ((@truck<>'' AND lower(j.data->>'truck')=lower(@truck)) OR (@trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)))",ct,("id",jobId),("day",Text(order,"serviceDate")),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")));
+        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND j.id_driver IS NOT NULL AND o.workspace_data->>'serviceDate'=@day AND j.data->>'status' NOT IN ('Unassigned','Declined','Completed','Cancelled') AND ((@truck<>'' AND lower(j.data->>'truck')=lower(@truck) AND (j.data->>'truckId'=@truckId OR ((j.data->>'truckId' IS NULL OR @truckId='') AND COALESCE(j.data->>'vendor','')=@vendor))) OR (@trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer) AND (j.data->>'trailerId'=@trailerId OR ((j.data->>'trailerId' IS NULL OR @trailerId='') AND COALESCE(j.data->>'vendor','')=@vendor))))",ct,("id",jobId),("day",Text(order,"serviceDate")),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")),("truckId",Text(after,"truckId")),("trailerId",Text(after,"trailerId")),("vendor",Text(after,"vendor")));
         foreach(var conflict in conflicts.OfType<JsonObject>()){
             var from=TimeSpan.TryParse(Text(after,"scheduledStart"),out var a)?a.TotalHours:0;var other=TimeSpan.TryParse(Text(conflict,"time"),out var b)?b.TotalHours:0;
             var duration=Number(order,"jobTimeHours") is >0?Number(order,"jobTimeHours")!.Value:24;var otherDuration=Number(conflict,"hours") is >0?Number(conflict,"hours")!.Value:24;
@@ -208,8 +211,8 @@ public partial class DispatchWorkspaceRepository
         }
         var equipment=await ReadEquipment(cn,tx,ct);
         foreach(var key in new[]{"truck","trailer"})if(Text(after,key)!=""){
-            var registered=equipment.OfType<JsonObject>().FirstOrDefault(e=>Text(e,"number").Equals(Text(after,key),StringComparison.OrdinalIgnoreCase));
-            if(registered!=null&&(Text(registered,"status")!="Active"||key=="truck"&&Text(registered,"group").StartsWith("TRAILER")||key=="trailer"&&Text(registered,"group").StartsWith("TRUCK")))return "Select active, compatible Dispatch equipment.";
+            var registered=equipment.OfType<JsonObject>().FirstOrDefault(e=>Text(e,"number").Equals(Text(after,key),StringComparison.OrdinalIgnoreCase)&&(Number(after,key+"Id")==Id(e)||Number(after,key+"Id")==null&&Text(e,"vendorName")==Text(after,"vendor")));
+            if(registered!=null&&(Text(registered,"status")!="Active"||key=="truck"&&DispatchEquipment.Kind(registered)!="Truck"||key=="trailer"&&DispatchEquipment.Kind(registered)!="Trailer"))return "Select active, compatible Dispatch equipment.";
         }
         return null;
     }

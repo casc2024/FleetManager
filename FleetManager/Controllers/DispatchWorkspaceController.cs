@@ -31,8 +31,8 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("drivers/{driver:long}/pairing")] public Task<IActionResult> PairDriver(long driver,CancellationToken ct)=>Run(async()=>await repo.CreateDriverPairing(driver,U(),ct));
-    [HttpGet("notifications")] public Task<IActionResult> Notifications(CancellationToken ct)=>Run(async()=>await repo.WebNotifications(U(),User.Usuario()?.IsAdmin==true,ct));
-    [HttpPost("notifications/{id:long}/read")] public Task<IActionResult> ReadNotification(long id,CancellationToken ct)=>Run(async()=>await repo.ReadWebNotification(id,U(),User.Usuario()?.IsAdmin==true,ct));
+    [HttpGet("notifications")] public Task<IActionResult> Notifications(CancellationToken ct)=>Run(async()=>await repo.WebNotifications(U(),User.CanManageDispatch(),ct));
+    [HttpPost("notifications/{id:long}/read")] public Task<IActionResult> ReadNotification(long id,CancellationToken ct)=>Run(async()=>await repo.ReadWebNotification(id,U(),User.CanManageDispatch(),ct));
     [HttpGet("company-settings")]public Task<IActionResult> CompanySettings(CancellationToken ct)=>Run(async()=>await repo.CompanySettings(ct));
     [HttpGet("module-users")]public Task<IActionResult> ModuleUsers(CancellationToken ct)=>Run(async()=>await repo.ModuleUsers(ct));
     [HttpGet("accounts")]public Task<IActionResult> Accounts(CancellationToken ct)=>Run(async()=>await repo.Accounts(ct));
@@ -41,55 +41,80 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpGet("configuration")]public Task<IActionResult> Configuration(CancellationToken ct)=>Run(async()=>await repo.Configuration(ct));
     [HttpPost("configuration")]public Task<IActionResult> SaveConfiguration([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update Dispatch configuration."}));return Run(async()=>await repo.SaveConfiguration(request,U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update Dispatch configuration."}));return Run(async()=>await repo.SaveConfiguration(request,U(),HttpContext.Ip(),ct));
     }
     [HttpGet("sites")]public Task<IActionResult> Sites(CancellationToken ct)=>Run(async()=>await repo.Sites(ct));
     [HttpPost("sites/refresh")]public Task<IActionResult> RefreshSites(CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can refresh the site registry."}));return Run(async()=>await repo.RefreshSites(U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can refresh the site registry."}));return Run(async()=>await repo.RefreshSites(U(),HttpContext.Ip(),ct));
     }
     [HttpGet("rate-cards"),ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]public Task<IActionResult> RateCards(CancellationToken ct)=>Run(async()=>await repo.RateCards(ct));
     [HttpPost("rate-cards")]public Task<IActionResult> SaveRateCard([FromBody]DispatchRateCardCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage rate cards."}));return Run(async()=>await repo.SaveRateCard(request,U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage rate cards."}));return Run(async()=>await repo.SaveRateCard(request,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("rate-fuel")]public Task<IActionResult> SaveRateFuel([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the fuel surcharge."}));return Run(async()=>await repo.SaveRateFuel(request,U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the fuel surcharge."}));return Run(async()=>await repo.SaveRateFuel(request,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("equipment")]public Task<IActionResult> SaveEquipment([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch equipment."}));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch equipment."}));
         return Run(async()=>await repo.SaveEquipment(request,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("materials")]public Task<IActionResult> SaveMaterial([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch material catalog."}));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch material catalog."}));
         return Run(async()=>await repo.SaveMaterial(request,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("accounts")]public Task<IActionResult> SaveAccount([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
-        return Run(async()=>await repo.SaveAccount(request,U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
+        return Run(async()=>{
+            bool mail=DispatchWorkspaceRules.Flag(request.Data,"emailInvite"),text=DispatchWorkspaceRules.Flag(request.Data,"smsInvite");
+            if(mail&&!email.Configurado||text&&!sms.Configurado)return Resultado.Mal("The selected invitation channel is not configured. Choose None or configure the provider.");
+            var result=await repo.SaveAccount(request,U(),HttpContext.Ip(),ct);if(!result.Ok||!mail&&!text)return result;
+            var details=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!.AsObject();var failures=new List<string>();
+            var message="You are invited to coordinate account "+DispatchWorkspaceRules.Text(request.Data,"name")+" in TERVOX. Contact the company administrator for your individual sign-in or company connection approval. This invitation does not grant account access.";
+            try{if(mail){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],"TERVOX account invitation","<p>"+System.Net.WebUtility.HtmlEncode(message)+"</p>",message,ct);if(!sent.ok)failures.Add("Email invitation could not be delivered.");}if(text){var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(request.Data,"phone"),message,ct);if(!sent.Ok)failures.Add("SMS invitation could not be delivered.");}}catch(Exception e)when(e is not OperationCanceledException){failures.Add("Account saved, but the invitation provider could not be reached.");}
+            details["deliveryErrors"]=new JsonArray(failures.Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
+            await repo.RecordDirectoryInvitation((long)details["id"]!,failures.Count==0,U(),HttpContext.Ip(),ct);
+            return Resultado.Bien("Account saved. Invitation delivery recorded.",details);
+        });
     }
     [HttpDelete("accounts/{id:long}")]public Task<IActionResult> RemoveAccount(long id,[FromQuery]int revision,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch accounts."}));
         return Run(async()=>await repo.RemoveAccount(id,revision,U(),HttpContext.Ip(),ct));
     }
+    string? DirectoryBaseUrl(){var cfg=HttpContext.RequestServices.GetRequiredService<IConfiguration>();var value=(cfg["PUBLIC_BASE_URL"]??cfg["Stripe:PublicBaseUrl"]??Environment.GetEnvironmentVariable("STRIPE_PUBLIC_BASE_URL"))?.TrimEnd('/');if(Uri.TryCreate(value,UriKind.Absolute,out var url)&&url.Scheme=="https"&&url.UserInfo==""&&url.AbsolutePath=="/"&&url.Query==""&&url.Fragment=="")return value;if(Request.Host.Host is "localhost" or "127.0.0.1")return $"{Request.Scheme}://{Request.Host}";return null;}
     [HttpPost("module-users")]public Task<IActionResult> SaveModuleUser([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
-        return Run(async()=>await repo.SaveModuleUser(request,U(),HttpContext.Ip(),ct));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
+        return Run(async()=>{
+            if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")&&!email.Configurado)return Resultado.Mal("Email invitations are not configured. Choose Do not send an invitation or configure email first.");
+            if(DispatchWorkspaceRules.Flag(request.Data,"inviteSms")&&!sms.Configurado)return Resultado.Mal("SMS invitations are not configured. Choose Do not send an invitation or configure SMS first.");
+            var origin=DirectoryBaseUrl();if(origin==null)return Resultado.Mal("Configure PUBLIC_BASE_URL with the HTTPS application address before creating user setup links.");
+            var result=await repo.SaveModuleUser(request,U(),HttpContext.Ip(),ct);if(!result.Ok)return result;
+            var details=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!.AsObject();var token=details["setupToken"]?.ToString();details.Remove("setupToken");
+            if(!string.IsNullOrEmpty(token)){
+                var link=$"{origin}/dispatch-user-setup/{token}";details["setupUrl"]=link;
+                var failures=new List<string>();
+                try{if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],"Your TERVOX account",$"<p>Set your individual TERVOX password. This link expires in 48 hours.</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(link)}\">Set password</a></p>","Set your TERVOX password: "+link,ct);if(!sent.ok)failures.Add("Email invitation could not be delivered.");}
+                if(DispatchWorkspaceRules.Flag(request.Data,"inviteSms")){var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(request.Data,"phone"),"Set your individual TERVOX password (48 hours): "+link,ct);if(!sent.Ok)failures.Add("SMS invitation could not be delivered.");}}catch(Exception e)when(e is not OperationCanceledException){failures.Add("User saved, but the invitation provider could not be reached. Share the setup link securely.");}
+                details["deliveryErrors"]=new JsonArray(failures.Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
+            }
+            return Resultado.Bien("User and individual sign-in account saved.",details);
+        });
     }
     [HttpDelete("module-users/{id:long}")]public Task<IActionResult> RemoveModuleUser(long id,[FromQuery]int revision,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
         return Run(async()=>await repo.RemoveModuleUser(id,revision,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("company-settings")]public Task<IActionResult> SaveCompanySettings([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(User.Usuario()?.IsAdmin!=true)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update company settings."}));
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can update company settings."}));
         return Run(async()=>await repo.SaveCompanySettings(request,U(),HttpContext.Ip(),ct));
     }
     [HttpGet("config")]public async Task<IActionResult> Config([FromServices]IConfiguration config,CancellationToken ct){var defaults=await repo.Configuration(ct);return Json(new{smsConfigured=sms.Configurado,emailConfigured=email.Configurado,geofenceDefaultDelaySeconds=(int?)DispatchWorkspaceRules.Number(defaults,"exitDelay")??300,defaultCircleRadius=(int?)DispatchWorkspaceRules.Number(defaults,"radius")??150,autoCreateGeofence=DispatchWorkspaceRules.Flag(defaults,"autoFence"),publicBaseUrl=(config["PUBLIC_BASE_URL"]??$"{Request.Scheme}://{Request.Host}").TrimEnd('/')});}

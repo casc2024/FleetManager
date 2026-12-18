@@ -13,7 +13,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         if(req.Action=="edit"&&Text(req.Data!,"vendor")!=""){
             var accounts=await ReadAccounts(cn,tx,ct);
-            if(!accounts.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&Text(a,"type")=="Vendor"&&Text(a,"name")==Text(req.Data!,"vendor")))return Resultado.Mal("Select an existing Vendor account from Settings / Accounts.");
+            if(!accounts.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&DispatchAccount.IsVendor(a)&&Text(a,"name")==Text(req.Data!,"vendor")))return Resultado.Mal("Select an existing Vendor account from Settings / Accounts.");
         }
         var changes=new List<(JsonObject Before,JsonObject After)>();
         foreach(var target in req.Jobs){
@@ -26,7 +26,7 @@ public partial class DispatchWorkspaceRepository
             }
             if(req.Action=="edit"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0))return Resultado.Mal("Executed or ticketed jobs cannot have planning, equipment or rates overwritten in bulk.");
             var patch=req.Action=="edit"?(JsonObject)req.Data!.DeepClone():new JsonObject{["status"]=req.Action=="unassign"?"Unassigned":"Cancelled"};
-            if(req.Action=="unassign"){patch["driverId"]=null;patch["truck"]="";patch["trailer"]="";}
+            if(req.Action=="unassign"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["truck"]="";patch["trailer"]="";}
             if(req.Action=="unassign"||req.Action=="edit"&&DispatchTruckPlan.Released(before)){patch["releasedAt"]=null;patch["releasedBy"]=null;if(req.Action=="edit")patch["status"]="Assigned";}
             patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;
             var after=Merge("job",before,patch);
@@ -48,6 +48,7 @@ public partial class DispatchWorkspaceRepository
         }
         if(req.Action=="edit")foreach(var (before,after) in changes){
             var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(before,"orderId")))).OfType<JsonObject>().Single();
+            if(Number(after,"driverId")>0&&await ApplyDriverDirectoryDefaults(cn,tx,after,req.Data??new(),before,ct) is {} directoryError)return Resultado.Mal(directoryError);
             if(await AssignmentConflict(cn,tx,order,after,Id(before),ct) is {} conflictError)return Resultado.Mal(conflictError);
         }
         foreach(var order in changes.Select(c=>Id(c.Before,"orderId")).Distinct())await RecalculatePlannedTotals(cn,tx,order,user,ct);

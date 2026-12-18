@@ -19,11 +19,12 @@ public partial class DispatchWorkspaceRepository
         var before=request.Id is >0?rows.OfType<JsonObject>().SingleOrDefault(r=>Id(r)==request.Id&&!Flag(r,"deleted")):null;
         if(request.Id!=null&&(before==null||Number(before,"revision")!=request.Revision)||request.Id==null&&request.Revision!=0)return Resultado.Mal("Account changed or was removed. Refresh Accounts before saving.");
         string Normalize(string text)=>string.Join(' ',text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
-        if(rows.OfType<JsonObject>().Any(r=>!Flag(r,"deleted")&&Id(r)!=request.Id&&Text(r,"type")==Text(data,"type")&&Normalize(Text(r,"name"))==Normalize(Text(data,"name"))))return Resultado.Mal("An account with this name and type already exists.");
+        if(rows.OfType<JsonObject>().Any(r=>!Flag(r,"deleted")&&Id(r)!=request.Id&&((DispatchAccount.IsVendor(r)&&DispatchAccount.IsVendor(data))||(DispatchAccount.IsCustomer(r)&&DispatchAccount.IsCustomer(data)))&&Normalize(Text(r,"name"))==Normalize(Text(data,"name"))))return Resultado.Mal("An account with this name and type already exists.");
         var id=request.Id??rows.OfType<JsonObject>().Select(r=>Id(r)).DefaultIfEmpty(0).Max()+1;
         data["fleetManagerId"]=before?["fleetManagerId"]?.DeepClone()??JsonValue.Create("FM-"+Guid.NewGuid().ToString("N"));
         await Audit(cn,tx,"account",id,before,data,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Dispatch account saved.",new{id});
     }
+    public async Task RecordDirectoryInvitation(long id,bool delivered,string actor,string? ip,CancellationToken ct){await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Audit(cn,tx,"account_invitation",id,null,new(){["acceptedByProvider"]=delivered},actor,ip,ct);await tx.CommitAsync(ct);}
     public async Task<Resultado> RemoveAccount(long id,int revision,string user,string? ip,CancellationToken ct)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);var rows=await ReadAccounts(cn,tx,ct);var before=rows.OfType<JsonObject>().SingleOrDefault(r=>Id(r)==id&&!Flag(r,"deleted"));

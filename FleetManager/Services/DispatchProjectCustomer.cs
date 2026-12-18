@@ -1,3 +1,4 @@
+using FleetManager.Models;
 using System.Text.Json.Nodes;
 using Npgsql;
 using static FleetManager.Models.DispatchWorkspaceRules;
@@ -15,7 +16,7 @@ public partial class DispatchWorkspaceRepository
             return "Select a Customer Account from Settings / Accounts.";
         }
         var id=Number(input,"customerAccountId");if(id==null||id<=0||id>long.MaxValue||id!=decimal.Truncate(id.Value))return "Select a valid Customer Account.";
-        var accounts=await ReadAccounts(cn,tx,ct);var account=accounts.OfType<JsonObject>().FirstOrDefault(a=>Id(a)==id&&!Flag(a,"deleted")&&Text(a,"type")=="Customer");
+        var accounts=await ReadAccounts(cn,tx,ct);var account=accounts.OfType<JsonObject>().FirstOrDefault(a=>Id(a)==id&&!Flag(a,"deleted")&&DispatchAccount.IsCustomer(a));
         if(account!=null){patch["customerAccountId"]=id.Value;patch["customer"]=Text(account,"name");return null;}
         if(before!=null&&Number(before,"customerAccountId")==id){patch["customerAccountId"]=id.Value;patch["customer"]=before["customer"]?.DeepClone();return null;}
         return "The selected Customer Account is unavailable. Refresh the list.";

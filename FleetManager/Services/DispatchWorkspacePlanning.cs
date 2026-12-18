@@ -63,6 +63,7 @@ public partial class DispatchWorkspaceRepository
                 var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
                 if(new[]{"pickup","delivery","material","scheduledStart"}.Any(k=>string.IsNullOrWhiteSpace(Text(job,k))&&string.IsNullOrWhiteSpace(Text(order,k))))error="Complete pickup, drop-off, material and start time before SEND.";
             }
+            if(error==null&&job!=null)error=await ApplyDriverDirectoryDefaults(cn,tx,(JsonObject)job.DeepClone(),new JsonObject(),job,ct);
             if(error!=null){results.Add(new JsonObject{["id"]=target.Id,["ok"]=false,["message"]=error});continue;}
             var after=Merge("job",job,new(){["status"]="Sent",["releasedAt"]=DateTimeOffset.UtcNow.ToString("O"),["releasedBy"]=user,["releaseVersion"]=target.Revision+1});
             await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,is_legacy=false,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("u",user),("j",target.Id));

@@ -12,7 +12,7 @@ public partial class DispatchWorkspaceRepository
     {
         if(!sms.Configurado||pepper.Length<32)return(null,"SMS sign-in is not configured. Ask Dispatch for a one-time activation link.");
         var normalized=sms.Normalizar(phone);if(normalized==null)return(null,"Enter a valid US phone number, including country code +1.");
-        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        await using var cn=await OpenForSecret("phone",normalized,ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var phoneHash=HashSecret(normalized);var ipHash=HashSecret(ip??"unknown");
         if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver_otp WHERE (phone_hash=@phone AND created_at>now()-interval '1 minute') OR (phone_hash=@phone AND created_at>now()-interval '1 hour') OR (ip_hash=@ip AND created_at>now()-interval '1 hour')",ct,("phone",phoneHash),("ip",ipHash))>=5)return(null,"Too many requests. Wait before requesting another code.");
         var matches=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver)::text FROM dispatch.driver WHERE is_active AND regexp_replace(phone,'[^0-9]','','g') IN (@digits,@local)",ct,("digits",normalized[1..]),("local",normalized[2..]));
@@ -29,7 +29,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<string?> VerifyDriverOtp(DriverOtpVerify req,string pepper,CancellationToken ct)
     {
         if(pepper.Length<32||req.Code==null||!System.Text.RegularExpressions.Regex.IsMatch(req.Code,"^[0-9]{6}$"))return null;
-        await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        await using var cn=await OpenForSecret("challenge",req.Challenge.ToString(),ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var row=(await Rows(cn,tx,"SELECT jsonb_build_object('driver',p.id_driver,'hash',p.code_hash)::text FROM dispatch.driver_otp p JOIN dispatch.driver d USING(id_driver) WHERE id_challenge=@id AND p.consumed_at IS NULL AND p.expires_at>now() AND p.attempts<5 AND d.is_active FOR UPDATE OF p",ct,("id",req.Challenge))).OfType<JsonObject>().FirstOrDefault();
         if(row==null)return null;
         await Execute(cn,tx,"UPDATE dispatch.driver_otp SET attempts=attempts+1 WHERE id_challenge=@id",ct,("id",req.Challenge));
