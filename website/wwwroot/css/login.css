@@ -1,0 +1,22 @@
+:root{color-scheme:light;font-family:Segoe UI,Arial,sans-serif;color:#1d2733;background:#171c21}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top left,#30434f 0%,#171c21 65%)}
+a,input,button{touch-action:manipulation}
+.login-wrap{width:100%;max-width:440px}
+.login-back{display:inline-block;color:#e0e7ec;font-size:14px;margin:0 0 18px;text-decoration:none}
+.login-back:hover{text-decoration:underline}
+.login-card{background:#fff;border-radius:18px;border-top:4px solid #f59a42;padding:34px 30px 30px;box-shadow:0 18px 50px #0b1e3340}
+.login-logo{display:block;width:100%;height:auto;max-width:300px;margin:4px auto 30px}
+.login-eyebrow{text-align:center;font-size:10px;letter-spacing:.16em;color:#637783;font-weight:700;margin:0 0 8px}
+h1{margin:0;text-align:center;font-size:24px;color:#17324d}
+.login-sub{margin:6px 0 26px;text-align:center;color:#6b7785;font-size:14px}
+.login-fields{display:flex;flex-direction:column}
+label{font-size:12px;font-weight:700;color:#6b7785;text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px}
+input{width:100%;min-height:48px;border:1px solid #dce4ec;border-radius:10px;padding:12px 13px;font:16px Segoe UI,Arial,sans-serif;margin-bottom:18px;background:#f8fafc;color:#6b7785;opacity:1;-webkit-text-fill-color:#6b7785}
+.login-btn{margin-top:8px;background:#f59a42;color:#171c21;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:700;min-height:50px;opacity:.75;cursor:not-allowed}
+.login-notice{text-align:center;margin:14px 0 0;font-size:12px;color:#647681;line-height:1.5}
+.login-help{font-size:13px;line-height:1.7;text-align:center;margin:22px 0 0;color:#6b7785}
+.login-help a{color:#24496b;text-underline-offset:3px}
+.login-footer{text-align:center;font-size:12px;letter-spacing:.05em;color:#b6c4ce;margin:22px 0 0}
+a:focus-visible{outline:2px solid #f59a42;outline-offset:4px}
+@media(max-width:480px){body{padding:22px 16px}.login-card{padding:28px 22px}h1{font-size:25px}}

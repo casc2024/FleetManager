@@ -64,7 +64,7 @@ Puedes configurar `DATA_PROTECTION_KEYS_PATH` con una carpeta privada y persiste
 
 ## Implementación
 
-El botón Sign in abre `/sign-in`, que dirige al `/login` de la aplicación operativa configurada en `TERVOX_APP_URL` (HTTPS). Por defecto usa el servicio existente de FleetManager en Railway. Cuando configures `app.tervoxtech.com` para esa aplicación, cambia la variable a `https://app.tervoxtech.com`. Las credenciales se introducen y validan en la aplicación operativa, que conserva su sesión. La landing no recibe contraseñas ni crea un sistema paralelo de usuarios. La pantalla de acceso con el logo TERVOX está en `FleetManager/Views/Cuenta/Login.cshtml`; su actualización requiere publicar también ese servicio.
+El botón Sign in abre `/login` en el mismo dominio de la web. La página `wwwroot/login.html` presenta el logo de TERVOX y el diseño del acceso, sin autenticación por ahora. Los campos y el botón están deshabilitados; no hay envío de contraseñas, llamadas de autenticación, iframe ni redirección a otro dominio. `/sign-in` también muestra la misma página sin redirigir. El logo utiliza `/assets/tervox-logo.png`. Esta pantalla no depende de `TERVOX_APP_URL` ni requiere desplegar la aplicación principal.
 
 - `POST /api/contact`: reemplaza el PHP y responde `{ "ok": true/false, "message": "..." }`.
 - `POST /contact.php`: alias en C# para compatibilidad; requiere el mismo token de formulario.

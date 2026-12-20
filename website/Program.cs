@@ -91,8 +91,12 @@ app.UseRateLimiter();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "tervox-website" }));
 app.MapGet("/pricing", () => Results.Redirect("/#pricing"));
-app.MapGet("/sign-in", WorkspaceSignIn);
-app.MapGet("/login", WorkspaceSignIn);
+app.MapGet("/sign-in", (IWebHostEnvironment environment) =>
+    Results.File(Path.Combine(environment.WebRootPath, "login.html"), "text/html; charset=utf-8"));
+app.MapGet("/login", (IWebHostEnvironment environment) =>
+    Results.File(Path.Combine(environment.WebRootPath, "login.html"), "text/html; charset=utf-8"));
+app.MapGet("/assets/tervox-logo.png", (IWebHostEnvironment environment) =>
+    Results.File(Path.Combine(environment.ContentRootPath, "EmailAssets", "tervox-logo.png"), "image/png"));
 app.MapGet("/api/contact/token", (HttpContext context, IAntiforgery antiforgery) =>
     Results.Ok(new { token = antiforgery.GetAndStoreTokens(context).RequestToken }));
 app.MapGet("/api/chat/status", (AiChatService chat) => Results.Ok(new { available = chat.IsConfigured }));
@@ -120,15 +124,6 @@ app.MapPost("/contact.php", SubmitContact).RequireRateLimiting("contact");
 app.MapGet("/contact.php", () => Results.Json(new ContactResponse(false, "POST required"), statusCode: 405));
 
 app.Run();
-
-static IResult WorkspaceSignIn(IConfiguration configuration)
-{
-    var value = configuration["TERVOX_APP_URL"];
-    if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-        !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-        return Results.Problem("Workspace sign-in is temporarily unavailable. Please contact support@tervoxtech.com.", statusCode: 503);
-    return Results.Redirect(new Uri(new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"), "login").AbsoluteUri);
-}
 
 static async Task<IResult> SubmitContact(HttpContext context, IAntiforgery antiforgery,
     ContactEmailSender sender, CancellationToken ct)
