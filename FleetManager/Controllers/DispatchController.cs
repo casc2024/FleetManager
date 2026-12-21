@@ -52,13 +52,18 @@ public class DispatchController : Controller
 
     [Authorize(Policy = "Dispatch")]
     [HttpPost("/api/dispatch/driver")]
-    public async Task<IActionResult> SaveDriver([FromBody] DispatchDriverReq req, CancellationToken ct)
-        => R(await _repo.GuardarConductorAsync(req ?? new(), U(), HttpContext.Ip(), ct));
+    public async Task<IActionResult> SaveDriver([FromBody] DispatchDriverReq req,[FromServices]DispatchWorkspaceRepository workspace,CancellationToken ct){
+        if(!User.CanManageDispatch())return StatusCode(403);
+        var parts=(req.Name??"").Split(' ',2,StringSplitOptions.RemoveEmptyEntries);
+        var current=req.IdDriver is >0?(await workspace.FleetDrivers(ct)).OfType<System.Text.Json.Nodes.JsonObject>().FirstOrDefault(d=>DispatchWorkspaceRules.Number(d,"id")==req.IdDriver):null;
+        var data=new System.Text.Json.Nodes.JsonObject{["firstName"]=req.FirstName??parts.FirstOrDefault()??"",["lastName"]=req.LastName??parts.Skip(1).FirstOrDefault()??"",["email"]=req.Email??"",["phone"]=req.Phone??"",["timeZone"]=req.TimeZone??"America/Chicago",["status"]=req.IsActive?"Active":"Inactive",["vendorId"]=current?["vendorId"]?.DeepClone(),["truckId"]=current?["truckId"]?.DeepClone(),["trailerId"]=current?["trailerId"]?.DeepClone()};
+        return R(await workspace.SaveFleetDriver(new(req.IdDriver,(int)(DispatchWorkspaceRules.Number(current??new(),"revision")??0),data),U(),HttpContext.Ip(),ct));
+    }
 
     [Authorize(Policy = "Dispatch")]
     [HttpPost("/api/dispatch/driver/delete")]
     public async Task<IActionResult> DeleteDriver([FromBody] DispatchIdReq req, CancellationToken ct)
-        => R(await _repo.EliminarConductorAsync(req?.Id ?? 0, U(), HttpContext.Ip(), ct));
+        => !User.CanManageDispatch()?StatusCode(403):R(await _repo.EliminarConductorAsync(req?.Id ?? 0, U(), HttpContext.Ip(), ct));
 
     [Authorize(Policy = "Dispatch")]
     [HttpGet("/api/dispatch/orders")]

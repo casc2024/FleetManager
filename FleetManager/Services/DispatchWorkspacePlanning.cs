@@ -26,7 +26,7 @@ public partial class DispatchWorkspaceRepository
         var existingIds=jobs.Select(j=>Id(j)).ToHashSet();
         var remove=jobs.Where(j=>Text(j,"status")=="Unassigned"&&Number(j,"driverId")==null&&Text(j,"startAt")==""&&Text(j,"releasedAt")=="").OrderByDescending(j=>Id(j)).Take(Math.Max(0,jobs.Count-plan.Trucks)).ToArray();
         if(jobs.Count>plan.Trucks&&remove.Length!=jobs.Count-plan.Trucks)return "Only empty, unassigned rooms may be removed. Assigned or historical work must be preserved.";
-        foreach(var job in remove){if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(job)))>0)return "A room with tickets cannot be removed.";await Audit(cn,tx,"job",Id(job),job,null,user,ip,ct,order:orderId,job:Id(job));await Execute(cn,tx,"DELETE FROM dispatch.job WHERE id_job=@j",ct,("j",Id(job)));jobs.Remove(job);}
+        foreach(var job in remove){if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.fleet_dispatch_assignment WHERE job_id=@j",ct,("j",Id(job)))>0)return "A room with previous fleet assignments must be preserved. Cancel it instead.";if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(job)))>0)return "A room with tickets cannot be removed.";await Audit(cn,tx,"job",Id(job),job,null,user,ip,ct,order:orderId,job:Id(job));await Execute(cn,tx,"DELETE FROM dispatch.job WHERE id_job=@j",ct,("j",Id(job)));jobs.Remove(job);}
         while(jobs.Count<plan.Trucks){
             var data=Merge("job",order,new(){["status"]="Unassigned",["driverId"]=null,["truck"]="",["trailer"]=""});
             var id=await Scalar(cn,tx,"INSERT INTO dispatch.job(id_order,id_driver,token,data,created_by,updated_by) VALUES(@o,NULL,@t,@d::jsonb,@u,@u) RETURNING id_job",ct,("o",orderId),("t",Guid.NewGuid().ToString("N")),("d",data.ToJsonString()),("u",user));
@@ -63,9 +63,10 @@ public partial class DispatchWorkspaceRepository
                 var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
                 if(new[]{"pickup","delivery","material","scheduledStart"}.Any(k=>string.IsNullOrWhiteSpace(Text(job,k))&&string.IsNullOrWhiteSpace(Text(order,k))))error="Complete pickup, drop-off, material and start time before SEND.";
             }
-            if(error==null&&job!=null)error=await ApplyDriverDirectoryDefaults(cn,tx,(JsonObject)job.DeepClone(),new JsonObject(),job,ct);
+            JsonObject? prepared=job==null?null:(JsonObject)job.DeepClone();
+            if(error==null&&prepared!=null){error=await ApplyDriverDirectoryDefaults(cn,tx,prepared,new JsonObject(),job,ct);if(error==null){var order=(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job!,"orderId")))).OfType<JsonObject>().Single();error=await AssignmentConflict(cn,tx,order,prepared,target.Id,ct);}}
             if(error!=null){results.Add(new JsonObject{["id"]=target.Id,["ok"]=false,["message"]=error});continue;}
-            var after=Merge("job",job,new(){["status"]="Sent",["releasedAt"]=DateTimeOffset.UtcNow.ToString("O"),["releasedBy"]=user,["releaseVersion"]=target.Revision+1});
+            var after=Merge("job",prepared,new(){["status"]="Sent",["releasedAt"]=DateTimeOffset.UtcNow.ToString("O"),["releasedBy"]=user,["releaseVersion"]=target.Revision+1});
             await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,is_legacy=false,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("u",user),("j",target.Id));
             await Audit(cn,tx,"job",target.Id,job,after,user,ip,ct,order:Id(job!,"orderId"),job:target.Id);
             results.Add(new JsonObject{["id"]=target.Id,["ok"]=true,["alreadySent"]=false});

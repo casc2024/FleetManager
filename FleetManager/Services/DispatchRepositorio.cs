@@ -186,11 +186,13 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         if (idDriver <= 0) return Resultado.Mal("Driver not specified.");
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
+        await using(var guard=new NpgsqlCommand("SELECT pg_advisory_xact_lock(450027); SELECT count(*) FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_driver=@id AND j.data->>'status' NOT IN ('Completed','Cancelled','Declined','Ended') AND o.status NOT IN ('Completed','Cancelled')",cn,tx)){guard.Parameters.AddWithValue("id",idDriver);await using var reader=await guard.ExecuteReaderAsync(ct);await reader.NextResultAsync(ct);if(await reader.ReadAsync(ct)&&reader.GetInt64(0)>0)return Resultado.Mal("Resolve active dispatch assignments before deactivating this driver.");}
         await using var cmd = new NpgsqlCommand(
             "UPDATE dispatch.driver SET is_active=FALSE WHERE id_driver=@id AND is_active", cn, tx);
         cmd.Parameters.AddWithValue("id", idDriver);
         var n = await cmd.ExecuteNonQueryAsync(ct);
         if (n > 0) await LogAsync(cn, tx, "driver", idDriver, "deactivate", null, usuario, ip, ct);
+        await using(var closeLinks=new NpgsqlCommand("UPDATE dispatch.driver_equipment_assignment SET end_at=clock_timestamp() WHERE driver_id=@id AND end_at IS NULL",cn,tx)){closeLinks.Parameters.AddWithValue("id",idDriver);await closeLinks.ExecuteNonQueryAsync(ct);}
         await tx.CommitAsync(ct);
         return n > 0 ? Resultado.Bien("Driver removed.") : Resultado.Mal("Driver not found.");
     }
@@ -322,6 +324,7 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
         await using var cn = await AbrirAsync(ct);
         await using var tx = await cn.BeginTransactionAsync(ct);
 
+        var fleet=await DispatchWorkspaceRepository.LegacyFleetAssignment(cn,tx,req.IdDriver,req.Truck,req.Trailer,req.PickupTime,ct);if(fleet.Error!=null)return Resultado.Mal(fleet.Error);req.Truck=fleet.Data["truck"]?.ToString();
         string? phone = null, driverName = null;
         await using (var dcmd = new NpgsqlCommand("SELECT name, phone FROM dispatch.driver WHERE id_driver=@id AND is_active", cn, tx))
         {
@@ -363,6 +366,8 @@ public class DispatchRepositorioPostgres : IDispatchRepositorio
             await up.ExecuteNonQueryAsync(ct);
         }
         await LogAsync(cn, tx, "order", id, "create", orderNo, usuario, ip, ct);
+        await using(var snapshot=new NpgsqlCommand("UPDATE dispatch.dispatch_order SET workspace_data=workspace_data||@d::jsonb WHERE id_order=@id; UPDATE dispatch.job SET data=data||@d::jsonb WHERE id_order=@id",cn,tx)){snapshot.Parameters.AddWithValue("d",fleet.Data.ToJsonString());snapshot.Parameters.AddWithValue("id",id);await snapshot.ExecuteNonQueryAsync(ct);}
+        var linkedJobs=new List<long>();await using(var links=new NpgsqlCommand("SELECT id_job FROM dispatch.job WHERE id_order=@id",cn,tx)){links.Parameters.AddWithValue("id",id);await using var reader=await links.ExecuteReaderAsync(ct);while(await reader.ReadAsync(ct))linkedJobs.Add(reader.GetInt64(0));}foreach(var job in linkedJobs)await DispatchWorkspaceRepository.SyncFleetDispatch(cn,tx,job,fleet.Data,ct);
         await tx.CommitAsync(ct);
 
         return Resultado.Bien("Dispatch order created.",

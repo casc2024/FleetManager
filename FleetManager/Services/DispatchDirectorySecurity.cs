@@ -47,7 +47,7 @@ public sealed class DispatchDirectorySecurity(RequestDelegate next)
         if((bool)account["dispatch"]!&&!identity.HasClaim("perm","dispatch"))identity.AddClaim(new("perm","dispatch"));
         if(dispatch&&!globalAdmin&&profile!=null&&!context.User.CanManageDispatch()&&context.Request.Method!="GET"&&context.Request.Method!="HEAD"){
             var relative=path.Replace("/api/dispatch/workspace/","",StringComparison.OrdinalIgnoreCase);
-            var management=path.Equals("/api/dispatch/driver",StringComparison.OrdinalIgnoreCase)||path.StartsWith("/api/dispatch/driver/delete",StringComparison.OrdinalIgnoreCase)||new[]{"module-users","accounts","equipment","configuration","company-settings","companies","connections","sites/refresh","directory/import"}.Any(p=>relative.StartsWith(p,StringComparison.OrdinalIgnoreCase));
+            var management=path.Equals("/api/dispatch/driver",StringComparison.OrdinalIgnoreCase)||path.StartsWith("/api/dispatch/driver/delete",StringComparison.OrdinalIgnoreCase)||new[]{"module-users","accounts","equipment","configuration","company-settings","companies","connections","sites/refresh","directory/import","fleet-drivers"}.Any(p=>relative.StartsWith(p,StringComparison.OrdinalIgnoreCase));
             if(management||roles.All(r=>r is "Reporting" or "Driver" or "Payroll Driver")||roles.Contains("Biller")&&!roles.Any(r=>r is "Dispatcher" or "Foreman")&&!relative.Contains("review")&&!relative.Contains("approve")&&!relative.StartsWith("message")){context.Response.StatusCode=403;await context.Response.WriteAsJsonAsync(new{mensaje="Your role cannot perform this action."});return;}
         }
         var vendorRestricted=false;

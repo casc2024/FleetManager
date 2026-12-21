@@ -1,24 +1,16 @@
-/* TERVOX — Sign-in page */
+/* Fleet Manager — Sign-in page */
 :root{--navy:#17324d;--blue:#2f6fb3;--red:#c33d3d;--line:#dce4ec;--text:#1d2733;--muted:#6b7785;--bg:#eef3f9}
 *{box-sizing:border-box}
 body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;
   font-family:Segoe UI,Arial,sans-serif;color:var(--text);
-  background:radial-gradient(ellipse at top left,#30434f 0%,#171c21 65%)}
+  background:linear-gradient(160deg,#17324d,#24496b)}
 button,a,input{touch-action:manipulation}
 
-.login-wrap{width:100%;max-width:440px}
+.login-wrap{width:100%;max-width:400px}
 .login-card{background:#fff;border-radius:18px;padding:34px 30px 30px;
   box-shadow:0 18px 50px #0b1e3340;display:flex;flex-direction:column}
 .login-logo{height:54px;width:auto;align-self:center;margin-bottom:14px}
 .login-logo.strata-logo{width:100%;height:auto;max-width:340px;border-radius:6px}
-.login-logo.tervox-logo{width:100%;height:auto;max-width:300px;margin:4px auto 30px}
-.login-card{border-top:4px solid #f59a42}
-.login-back{display:inline-block;color:#e0e7ec;font-size:14px;margin:0 0 18px;text-decoration:none}
-.login-back:hover{text-decoration:underline}
-.login-eyebrow{text-align:center;font-size:10px;letter-spacing:.16em;color:#637783;font-weight:700;margin-bottom:8px}
-.login-help{font-size:13px;line-height:1.7;text-align:center;margin:22px 0 0;color:var(--muted)}
-.login-help a{color:#24496b;text-underline-offset:3px}
-.login-footer{text-align:center;font-size:12px;letter-spacing:.05em;color:#b6c4ce;margin:22px 0 0}
 .login-card h1{margin:0;text-align:center;font-size:24px;color:var(--navy)}
 .login-sub{margin:4px 0 22px;text-align:center;color:var(--muted);font-size:14px}
 
@@ -29,8 +21,7 @@ button,a,input{touch-action:manipulation}
 .login-card input:focus{outline:2px solid var(--blue);border-color:var(--blue)}
 
 .login-error{color:var(--red);font-size:13px;font-weight:600;min-height:18px;margin-bottom:8px}
-.login-btn{background:#f59a42;color:#171c21;border:0;border-radius:10px;
+.login-btn{background:var(--blue);color:#fff;border:0;border-radius:10px;
   padding:13px;font-size:16px;font-weight:700;cursor:pointer;min-height:50px}
-.login-btn:hover{background:#ffab5b}
+.login-btn:hover{background:#2a6099}
 .login-btn:disabled{opacity:.6;cursor:wait}
-@media(max-width:480px){body{padding:22px 16px}.login-card{padding:28px 22px}.login-card h1{font-size:25px}}

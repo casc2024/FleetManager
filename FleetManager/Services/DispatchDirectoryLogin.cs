@@ -17,7 +17,11 @@ public partial class DispatchWorkspaceRepository
         if(login!=null&&Flag(login,"admin")&&(Text(data,"status")=="Inactive"||Text(data,"firstName")==""))return ("A global administrator cannot be deactivated from the Dispatch directory.",null);
         var roles=data["roles"]!.AsArray().Select(r=>r!.ToString()).ToArray();var web=roles.Any(r=>r is "Company Admin" or "Dispatcher" or "Biller" or "Foreman" or "Reporting");
         var company=await Scalar(cn,tx,"SELECT COALESCE(NULLIF(current_setting('app.company_id',true),'')::bigint,1)",ct);
-        var username=login==null?"user-"+company+"-"+directoryId+"-"+Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3)).ToLowerInvariant():Text(login,"username");
+        var requestedUsername=Text(data,"username");
+        var username=login==null?requestedUsername:Text(login,"username");
+        if(!Regex.IsMatch(username,@"^[A-Za-z0-9._-]{3,60}$"))return("Enter a username with 3–60 letters, numbers, dots, underscores or hyphens.",null);
+        if(before==null&&login!=null&&!username.Equals(requestedUsername,StringComparison.OrdinalIgnoreCase))return("This email is already linked to a different sign-in account. Edit the existing user.",null);
+        if(await Scalar(cn,tx,"SELECT count(*) FROM seguridad.app_user WHERE lower(username)=lower(@username) AND id_user<>@id",ct,("username",username),("id",login==null?0:Id(login)))>0)return("Username is unavailable. Choose a different username.",null);
         if(email=="")email=username+"@users.tervox.invalid";
         var active=Text(data,"status")=="Active";
         var sql=login==null?"INSERT INTO seguridad.app_user(username,first_name,last_name,email,phone,password_hash,is_admin,can_dispatch,is_active,company_id,directory_managed,created_by) VALUES(@username,@first,@last,@email,@phone,@hash,false,@web,@active,@company,true,@actor) RETURNING id_user":"UPDATE seguridad.app_user SET first_name=@first,last_name=@last,email=@email,phone=@phone,can_dispatch=@web,is_active=@active,directory_managed=true WHERE id_user=@id RETURNING id_user";

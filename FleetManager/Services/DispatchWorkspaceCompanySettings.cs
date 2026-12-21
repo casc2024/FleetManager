@@ -11,7 +11,8 @@ public partial class DispatchWorkspaceRepository
     static async Task<JsonObject> ReadCompany(NpgsqlConnection cn,NpgsqlTransaction? tx,CancellationToken ct)
     {
         var rows=await Rows(cn,tx,"SELECT ((detail::jsonb->'after')||jsonb_build_object('revision',id,'updatedAt',created_at,'updatedBy',username))::text FROM dispatch.change_log WHERE entity='workspace_company' AND entity_id=1 ORDER BY id DESC LIMIT 1",ct);
-        return rows.OfType<JsonObject>().FirstOrDefault()??new JsonObject{["revision"]=0};
+        var saved=rows.OfType<JsonObject>().FirstOrDefault()??new JsonObject{["revision"]=0};
+        if(Text(saved,"company")==""){var names=await Rows(cn,tx,"SELECT jsonb_build_object('name',name)::text FROM dispatch.company WHERE company_id=COALESCE(NULLIF(current_setting('app.company_id',true),'')::bigint,1)",ct);saved["company"]=names.OfType<JsonObject>().FirstOrDefault()?["name"]?.DeepClone();}return saved;
     }
     public async Task<JsonObject> CompanySettings(CancellationToken ct)
     {

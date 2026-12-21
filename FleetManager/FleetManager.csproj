@@ -11,7 +11,12 @@
   <ItemGroup>
     <PackageReference Include="FirebaseAdmin" Version="3.7.1" />
     <PackageReference Include="Npgsql" Version="8.0.5" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
     <EmbeddedResource Include="Migrations/dispatch_order_planning.sql" LogicalName="FleetManager.Migrations.dispatch_order_planning.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="appsettings.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <!-- JCK Sand Pit quoter (served behind auth by CotizadorController, not from wwwroot) -->

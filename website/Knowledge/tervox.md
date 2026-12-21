@@ -12,7 +12,7 @@ Planning distinguishes number of trucks from loads per truck. Ten trucks at two 
 
 Driver workflows include receiving released assignments, accepting or declining, reviewing job requirements and pickup/drop-off locations, capturing scale-ticket photos and confirming ticket information before submitting it for dispatch review. OCR assists extraction of ticket number and net weight; a driver must verify the values. Dispatch reviews tickets and approves or rejects them. Official delivered totals should use approved tickets, with pending captures shown separately.
 
-Financial review uses agreed customer/carrier rates to support receivables, payables and gross freight margin by job and ticket. Gross freight margin is not net profit. Reports cover loads, verified tonnage, financial review and exports. GPS, geofences, live ETA and accounting integrations require a confirmed implementation and real data/provider connections; the public site has no live tracking or accounting access.
+Financial review uses agreed customer/carrier rates to support receivables, payables and gross freight margin by job and ticket. Gross freight margin is not net profit. Reports cover loads, verified tonnage, financial review and exports. Live GPS tracking, geofencing and live ETA are in development and not included in either current subscription plan. Future availability and pricing will be confirmed separately. Accounting integrations require a confirmed implementation. The public site has no live tracking or accounting access.
 
 ## MaterialIQ
 
@@ -26,7 +26,11 @@ A separately quoted sales intelligence product designed to discover construction
 
 The landing page lists TERVOX Dispatch Platform starting at USD 1,100 per month equivalent. It proposes a 10% discount for a two-year contract and 10% for annual billing, applied sequentially when both apply. These are indicative proposals, not a binding quote. Final scope, feature availability, discounts and terms require a sales agreement. Do not use pricing from any operational application's billing screen or invent a daily subscription price.
 
+For a one-year contract, monthly billing is USD 1,100 per month (USD 13,200 over 12 months), or annual billing is USD 11,880 per year (USD 990 monthly equivalent). For a two-year contract, monthly billing is USD 990 per month (USD 23,760 over 24 months), or annual billing is USD 10,692 each year, for two annual payments totaling USD 21,384 (USD 891 monthly equivalent). The two 10% discounts combine to 19%, not 20%. Annual billing does not mean the whole two-year contract costs USD 10,692.
+
 Dispatch Enterprise has custom pricing for complex/multi-site operations, with proposed dedicated account management, custom integrations/reporting, multi-region implementation and tailored onboarding. MaterialIQ and Concrete Sales Radar are separate subscriptions and are not included in Dispatch pricing.
+
+The pricing comparison lists driver mobile workflow and ticket submission under Dispatch Enterprise, not under the core Dispatch Platform plan.
 
 ## Contact and next steps
 

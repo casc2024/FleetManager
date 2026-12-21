@@ -20,7 +20,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     {
         try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
         catch(DispatchSchemaUpgradeRequiredException e){logger.LogWarning("Order planning upgrade unavailable. Reference {Reference}; cause {Cause}",HttpContext.TraceIdentifier,e.InnerException is PostgresException pg?pg.SqlState:e.GetType().Name);return StatusCode(503,new{mensaje=e.Message,reference=HttpContext.TraceIdentifier});}
-        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql, db/dispatch_driver_profiles.sql, db/dispatch_mobile_notifications.sql, db/dispatch_assignment_notifications.sql and finally db/dispatch_business_rules_v1.sql after db/dispatch_esquema.sql."});}
+        catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql, db/dispatch_driver_profiles.sql, db/dispatch_mobile_notifications.sql, db/dispatch_assignment_notifications.sql and finally db/dispatch_business_rules_v1.sql after db/dispatch_esquema.sql, then db/dispatch_v17_directory.sql and db/dispatch_vendor_fleet_v18.sql."});}
         catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
         catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
@@ -28,6 +28,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
     [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("job/{id:long}/equipment")] public Task<IActionResult> JobEquipment(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJobEquipment(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("drivers/{driver:long}/pairing")] public Task<IActionResult> PairDriver(long driver,CancellationToken ct)=>Run(async()=>await repo.CreateDriverPairing(driver,U(),ct));
@@ -76,7 +77,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
             var result=await repo.SaveAccount(request,U(),HttpContext.Ip(),ct);if(!result.Ok||!mail&&!text)return result;
             var details=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!.AsObject();var failures=new List<string>();
             var message="You are invited to coordinate account "+DispatchWorkspaceRules.Text(request.Data,"name")+" in TERVOX. Contact the company administrator for your individual sign-in or company connection approval. This invitation does not grant account access.";
-            try{if(mail){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],"TERVOX account invitation","<p>"+System.Net.WebUtility.HtmlEncode(message)+"</p>",message,ct);if(!sent.ok)failures.Add("Email invitation could not be delivered.");}if(text){var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(request.Data,"phone"),message,ct);if(!sent.Ok)failures.Add("SMS invitation could not be delivered.");}}catch(Exception e)when(e is not OperationCanceledException){failures.Add("Account saved, but the invitation provider could not be reached.");}
+            try{if(mail){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],"TERVOX account invitation","<p>"+System.Net.WebUtility.HtmlEncode(message)+"</p>",message,ct);if(!sent.ok)failures.Add(sent.error??"Email invitation could not be delivered.");}if(text){var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(request.Data,"phone"),message,ct);if(!sent.Ok)failures.Add("SMS invitation could not be delivered.");}}catch(Exception e)when(e is not OperationCanceledException){failures.Add("Account saved, but the invitation provider could not be reached.");}
             details["deliveryErrors"]=new JsonArray(failures.Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
             await repo.RecordDirectoryInvitation((long)details["id"]!,failures.Count==0,U(),HttpContext.Ip(),ct);
             return Resultado.Bien("Account saved. Invitation delivery recorded.",details);
@@ -92,7 +93,8 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     {
         if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));
         return Run(async()=>{
-            if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")&&!email.Configurado)return Resultado.Mal("Email invitations are not configured. Choose Do not send an invitation or configure email first.");
+            if(request.Id is null or 0){request.Data["inviteEmail"]=true;request.Data["noInvite"]=false;}
+            if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")&&!email.Configurado)return Resultado.Mal(email.ErrorConfiguracion??"Email invitations are not configured on this server.");
             if(DispatchWorkspaceRules.Flag(request.Data,"inviteSms")&&!sms.Configurado)return Resultado.Mal("SMS invitations are not configured. Choose Do not send an invitation or configure SMS first.");
             var origin=DirectoryBaseUrl();if(origin==null)return Resultado.Mal("Configure PUBLIC_BASE_URL with the HTTPS application address before creating user setup links.");
             var result=await repo.SaveModuleUser(request,U(),HttpContext.Ip(),ct);if(!result.Ok)return result;
@@ -100,13 +102,33 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
             if(!string.IsNullOrEmpty(token)){
                 var link=$"{origin}/dispatch-user-setup/{token}";details["setupUrl"]=link;
                 var failures=new List<string>();
-                try{if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],"Your TERVOX account",$"<p>Set your individual TERVOX password. This link expires in 48 hours.</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(link)}\">Set password</a></p>","Set your TERVOX password: "+link,ct);if(!sent.ok)failures.Add("Email invitation could not be delivered.");}
+                try{if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")){var invitation=DispatchUserInvitation.Create(origin,link,DispatchWorkspaceRules.Text(request.Data,"firstName")+" "+DispatchWorkspaceRules.Text(request.Data,"lastName"),details["username"]?.ToString()??"");var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],invitation.Subject,invitation.Html,invitation.Text,ct);details["emailAccepted"]=sent.ok;if(!sent.ok)failures.Add(sent.error??"Email invitation could not be delivered.");}
                 if(DispatchWorkspaceRules.Flag(request.Data,"inviteSms")){var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(request.Data,"phone"),"Set your individual TERVOX password (48 hours): "+link,ct);if(!sent.Ok)failures.Add("SMS invitation could not be delivered.");}}catch(Exception e)when(e is not OperationCanceledException){failures.Add("User saved, but the invitation provider could not be reached. Share the setup link securely.");}
                 details["deliveryErrors"]=new JsonArray(failures.Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
             }
             return Resultado.Bien("User and individual sign-in account saved.",details);
         });
     }
+    [HttpGet("fleet-drivers")] public Task<IActionResult> FleetDrivers(CancellationToken ct)=>Run(async()=>await repo.FleetDrivers(ct));
+    [HttpPost("fleet-drivers")] public Task<IActionResult> SaveFleetDriver([FromBody]WorkspaceCommand req,CancellationToken ct){
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403));
+        return Run(async()=>{
+            var result=await repo.SaveFleetDriver(req,U(),HttpContext.Ip(),ct);if(!result.Ok)return result;
+            var id=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!["id"]!.GetValue<long>();var failures=new List<string>();
+            var contacts=(await repo.FleetDrivers(ct)).OfType<JsonObject>().Single(d=>DispatchWorkspaceRules.Number(d,"id")==id);
+            if(DispatchWorkspaceRules.Flag(req.Data,"inviteEmail")||DispatchWorkspaceRules.Flag(req.Data,"inviteSms")){
+                var pairing=await repo.CreateDriverPairing(id,U(),ct);var code=pairing.Ok?System.Text.Json.JsonSerializer.SerializeToNode(pairing.Datos)!["pairingToken"]!.ToString():null;
+                var body="Your TERVOX Driver activation code is "+code+". It expires in 15 minutes. Open "+Request.Scheme+"://"+Request.Host+"/driver to activate your device.";
+                foreach(var channel in new[]{"Email","SMS"})if(DispatchWorkspaceRules.Flag(req.Data,channel=="Email"?"inviteEmail":"inviteSms")){
+                    var accepted=false;string? error=null;
+                    try{if(code==null)error="Driver activation could not be created.";else if(channel=="Email"){var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(contacts,"email")],[],[],"Your TERVOX Driver invitation","<p>"+System.Net.WebUtility.HtmlEncode(body)+"</p>",body,ct);accepted=sent.ok;error=sent.error;}else{var sent=await sms.EnviarAsync(DispatchWorkspaceRules.Text(contacts,"phone"),body,ct);accepted=sent.Ok;error=sent.Error;}}catch(Exception e)when(e is not OperationCanceledException){error="Invitation provider could not be reached.";}
+                    if(!accepted)failures.Add(channel+": "+(error??"Provider did not accept the invitation."));await repo.RecordFleetInvitation(id,channel,accepted,error,U(),ct);
+                }
+            }
+            return Resultado.Bien(failures.Count==0?"Driver saved.":"Driver saved, but an invitation failed.",new{id,deliveryErrors=failures});
+        });
+    }
+    [HttpGet("email-status")] public IActionResult EmailStatus(){if(!User.CanManageDispatch())return StatusCode(403);return Json(new{configured=email.Configurado,provider=email.Proveedor,sender=email.Remitente,error=email.ErrorConfiguracion,deliveryVerified=false,hint=email.Proveedor.StartsWith("SMTP",StringComparison.OrdinalIgnoreCase)?"SMTP on Railway requires Pro or higher. This status validates configuration only; it does not confirm inbox delivery.":"Use a verified sender domain. Provider acceptance does not confirm inbox delivery."});}
     [HttpDelete("module-users/{id:long}")]public Task<IActionResult> RemoveModuleUser(long id,[FromQuery]int revision,CancellationToken ct)
     {
         if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage the Dispatch directory."}));

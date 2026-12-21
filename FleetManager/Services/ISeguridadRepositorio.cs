@@ -9,6 +9,7 @@ public interface ISeguridadRepositorio
 
     /// <summary>Returns the user when the username exists, is active and the password matches; otherwise null.</summary>
     Task<AppUser?> AutenticarAsync(string username, string contrasena, CancellationToken ct = default);
+    Task<(bool Ok,string? Error,string? Email,string? Name)> CambiarContrasenaAsync(long idUser,string actual,string nueva,string confirmacion,string? ip,CancellationToken ct=default);
 
     Task<List<AppUser>> ListarUsuariosAsync(CancellationToken ct = default);
 

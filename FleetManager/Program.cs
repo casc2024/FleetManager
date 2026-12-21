@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using FleetManager.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -5,7 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 var builder = WebApplication.CreateBuilder(args);
 
 // Configuración local NO versionada (cadena de conexión para desarrollo): appsettings.Local.json
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true).AddEnvironmentVariables();
 
 // Railway asigna el puerto en la variable PORT
 var port = Environment.GetEnvironmentVariable("PORT");
@@ -13,6 +15,13 @@ if (!string.IsNullOrWhiteSpace(port))
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddAntiforgery(o=>o.HeaderName="RequestVerificationToken");
+builder.Services.AddRateLimiter(o=>{
+    o.RejectionStatusCode=429;
+    o.AddPolicy("password-change",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"anonymous",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=5,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
+});
 
 // --- Seguridad: login por cookie + mantenedor de usuarios (esquema "seguridad") ---
 builder.Services.AddSingleton<ISeguridadRepositorio, SeguridadRepositorioPostgres>();
@@ -92,6 +101,7 @@ if (!app.Environment.IsDevelopment())
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseMiddleware<DispatchDirectorySecurity>();
 app.UseAuthorization();
 app.MapControllers();

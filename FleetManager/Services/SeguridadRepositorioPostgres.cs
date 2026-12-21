@@ -9,7 +9,7 @@ namespace FleetManager.Services;
 /// Writes run inside a transaction that sets app.usuario / app.ip so the audit
 /// triggers record who changed each row and from where.
 /// </summary>
-public class SeguridadRepositorioPostgres : ISeguridadRepositorio
+public partial class SeguridadRepositorioPostgres : ISeguridadRepositorio
 {
     private readonly string _cadenaConexion;
     private readonly ILogger<SeguridadRepositorioPostgres> _log;

@@ -13,7 +13,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         if(req.Action=="edit"&&Text(req.Data!,"vendor")!=""){
             var accounts=await ReadAccounts(cn,tx,ct);
-            if(!accounts.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&DispatchAccount.IsVendor(a)&&Text(a,"name")==Text(req.Data!,"vendor")))return Resultado.Mal("Select an existing Vendor account from Settings / Accounts.");
+            if(!accounts.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&DispatchAccount.IsFleet(a)&&Text(a,"name")==Text(req.Data!,"vendor")))return Resultado.Mal("Select an existing Vendor account from Settings / Accounts.");
         }
         var changes=new List<(JsonObject Before,JsonObject After)>();
         foreach(var target in req.Jobs){

@@ -64,6 +64,8 @@ Puedes configurar `DATA_PROTECTION_KEYS_PATH` con una carpeta privada y persiste
 
 ## Implementación
 
+La página Pricing distingue la app del conductor de las funciones GPS: seguimiento GPS en vivo, geofencing y live ETA se indican como funciones en desarrollo, fuera de los planes actuales. El precio base sigue siendo USD 1,100 al mes. `wwwroot/js/pricing.js` calcula descuentos secuenciales (19% combinado), importe de cada factura y total del contrato, distinguiendo pagos anuales de un contrato de 24 meses. No se cambiaron las tarifas ni las reglas de descuento.
+
 El botón Sign in abre `/login` en el mismo dominio de la web. La página `wwwroot/login.html` presenta el logo de TERVOX y el diseño del acceso, sin autenticación por ahora. Los campos y el botón están deshabilitados; no hay envío de contraseñas, llamadas de autenticación, iframe ni redirección a otro dominio. `/sign-in` también muestra la misma página sin redirigir. El logo utiliza `/assets/tervox-logo.png`. Esta pantalla no depende de `TERVOX_APP_URL` ni requiere desplegar la aplicación principal.
 
 - `POST /api/contact`: reemplaza el PHP y responde `{ "ok": true/false, "message": "..." }`.

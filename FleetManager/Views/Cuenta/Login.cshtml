@@ -6,21 +6,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171c21">
+<meta name="theme-color" content="#17324d">
 <meta name="robots" content="noindex">
-<title>Sign in — TERVOX</title>
-<link rel="icon" type="image/png" href="~/img/tervox-logo.png" asp-append-version="true">
-<link rel="apple-touch-icon" href="~/img/tervox-logo.png" asp-append-version="true">
+<title>Sign in — Fleet Manager</title>
+<link rel="icon" type="image/jpeg" href="~/img/jck-logo.jpg" asp-append-version="true">
+<link rel="apple-touch-icon" href="~/img/jck-logo.jpg" asp-append-version="true">
 <link rel="stylesheet" href="~/css/auth.css" asp-append-version="true">
-</head>
+<script src="~/js/english-form-validation.js" asp-append-version="true" defer></script></head>
 <body>
 <main class="login-wrap">
-  <a class="login-back" href="https://www.tervoxtech.com/">← Back to TERVOX</a>
   <form id="loginForm" class="login-card" autocomplete="on" novalidate>
-    <img class="login-logo tervox-logo" src="~/img/tervox-logo.png" alt="TERVOX — Fleet &amp; Materials Dispatch" asp-append-version="true">
-    <div class="login-eyebrow">YOUR TERVOX WORKSPACE</div>
-    <h1>Welcome back.</h1>
-    <p class="login-sub">Sign in to manage your operation.</p>
+    <img class="login-logo" src="~/img/jck-logo.jpg" alt="JCK" asp-append-version="true">
+    <h1>Fleet Manager</h1>
+    <p class="login-sub">Sign in to continue</p>
 
     <label for="username">Username</label>
     <input id="username" name="username" type="text" autocomplete="username"
@@ -30,12 +28,10 @@
     <input id="password" name="password" type="password" autocomplete="current-password"
            placeholder="Your password" maxlength="100" required>
 
-    <div id="loginError" class="login-error" role="alert" aria-live="polite"></div>
+    <div id="loginError" class="login-error" role="alert"></div>
 
     <button type="submit" id="loginBtn" class="login-btn">Sign in</button>
-    <p class="login-help">Need access or help signing in?<br><a href="mailto:support@tervoxtech.com">Contact TERVOX support</a></p>
   </form>
-  <p class="login-footer">Construction Materials Logistics</p>
 </main>
 <script src="~/js/login.js" asp-append-version="true"></script>
 </body>
