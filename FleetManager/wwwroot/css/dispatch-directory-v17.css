@@ -22,3 +22,13 @@
 .directory-equipment-modal button.primary{background:#2866a1;color:#fff}
 
 .dispatch-resource-status.ineligible{background:#fff1d4;border-color:#e5c481;color:#845b0c}
+
+/* Keep user directory columns readable on narrow Settings workspaces. */
+.directory-users .table-wrap table{min-width:1500px;table-layout:auto}
+.directory-users .table-wrap th{white-space:nowrap}
+.directory-users .table-wrap td{min-width:110px;max-width:260px;overflow-wrap:normal;word-break:normal;vertical-align:top}
+.directory-users .table-wrap td:nth-child(6){min-width:210px;overflow-wrap:break-word}
+.directory-users .table-wrap td:nth-child(7),.directory-users .table-wrap td:nth-child(8){white-space:nowrap;min-width:150px}
+.directory-users .directory-user-roles{min-width:190px;max-width:250px}
+.directory-user-roles>div{display:flex;flex-wrap:wrap;gap:5px}
+.directory-role-tag{display:inline-block;white-space:nowrap;padding:4px 8px;border:1px solid #cbdce9;border-radius:5px;background:#eef5fb;color:#214e75;font-size:11px;line-height:1.35}

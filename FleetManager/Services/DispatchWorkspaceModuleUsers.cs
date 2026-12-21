@@ -38,7 +38,7 @@ public partial class DispatchWorkspaceRepository
             if(!driverRole&&Text(data,"phone")==""&&current!=null)data["phone"]=Text(current,"phone");
             if(current!=null&&driverId==null&&rows.OfType<JsonObject>().Any(r=>Id(r)!=id&&Number(r,"driverId")==Id(current)))return Resultado.Mal("This driver is already linked to another user.");
             if(driverId!=null&&current==null)return Resultado.Mal("The linked driver no longer exists. Refresh Users.");
-            if(current!=null&&(Text(data,"status")=="Inactive"||!driverRole||new[]{"vendorId","truckId"}.Any(k=>Number(current["profile"] as JsonObject??new(),k)!=Number(data,k)))&&await HasActiveFleetJobs(cn,tx,Id(current),ct))return Resultado.Mal("Resolve active dispatch assignments before changing this driver's company, equipment or status.");
+            if(current!=null&&await ValidateFleetDriverChange(cn,tx,Id(current),current["profile"] as JsonObject??new(),data,driverRole,ct) is {} changeError)return Resultado.Mal(changeError);
             var profile=current?["profile"] is JsonObject old?(JsonObject)old.DeepClone():new JsonObject();
             foreach(var key in new[]{"firstName","lastName","email","timeZone","truckId","trailerId","vendorId","vendorName","hideRates","notes","address","external","labels","compliance","status"})profile[key]=data[key]?.DeepClone();
             profile["directoryUserId"]=id;profile["revision"]=Id(profile,"revision")+1;

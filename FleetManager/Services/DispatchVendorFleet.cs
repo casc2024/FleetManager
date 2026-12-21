@@ -12,6 +12,19 @@ public partial class DispatchWorkspaceRepository
     }
     static async Task SyncFleetEquipment(NpgsqlConnection cn,NpgsqlTransaction tx,long id,JsonObject data,CancellationToken ct)=>await Execute(cn,tx,"INSERT INTO dispatch.fleet_equipment(equipment_id,owner_account_id,unit_number,kind,equipment_type,status,capacity,capacity_unit) VALUES(@id,@owner,@n,@k,@t,@s,@c,@u) ON CONFLICT(company_id,equipment_id) DO UPDATE SET unit_number=excluded.unit_number,kind=excluded.kind,equipment_type=excluded.equipment_type,status=excluded.status,capacity=excluded.capacity,capacity_unit=excluded.capacity_unit",ct,("id",id),("owner",(long?)Number(data,"vendorId")),("n",Text(data,"number")),("k",DispatchEquipment.Kind(data)),("t",Text(data,"group")),("s",Text(data,"status")),("c",Number(data,"capacity")),("u",Text(data,"capacityUnit")));
     static async Task<bool> HasActiveFleetJobs(NpgsqlConnection cn,NpgsqlTransaction tx,long driver,CancellationToken ct)=>await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_driver=@id AND j.data->>'status' NOT IN ('Completed','Cancelled','Declined','Ended') AND o.status NOT IN ('Completed','Cancelled')",ct,("id",driver))>0;
+    static async Task<string?> ValidateFleetDriverChange(NpgsqlConnection cn,NpgsqlTransaction tx,long driver,JsonObject before,JsonObject after,bool keepsDriverRole,CancellationToken ct)
+    {
+        var ownerChanged=Number(before,"vendorId")!=Number(after,"vendorId");
+        var truckChanged=Number(before,"truckId")!=Number(after,"truckId");
+        var trailerChanged=Number(before,"trailerId")!=Number(after,"trailerId");
+        var disabling=Text(after,"status")=="Inactive"||!keepsDriverRole;
+        if(!ownerChanged&&!truckChanged&&!trailerChanged&&!disabling)return null;
+        if(!await HasActiveFleetJobs(cn,tx,driver,ct))return null;
+        // Registering a missing default truck is not a correction of an existing
+        // dispatch assignment. Job equipment and historical snapshots stay intact.
+        if(!ownerChanged&&!trailerChanged&&!disabling&&Number(before,"truckId") is not >0&&Number(after,"truckId") is >0)return null;
+        return "This driver has open dispatch jobs. You may register their first truck, but replacing equipment, changing company or deactivating the driver requires resolving those jobs first. Existing job equipment and history are preserved.";
+    }
     static async Task SyncDriverEquipment(NpgsqlConnection cn,NpgsqlTransaction tx,long driver,JsonObject profile,bool active,string actor,CancellationToken ct){
         var equipment=active?(long?)Number(profile,"truckId"):null;
         await Execute(cn,tx,"UPDATE dispatch.driver_equipment_assignment SET end_at=clock_timestamp() WHERE driver_id=@id AND end_at IS NULL AND (@equipment::bigint IS NULL OR equipment_id<>@equipment)",ct,("id",driver),("equipment",equipment));
@@ -48,7 +61,7 @@ public partial class DispatchWorkspaceRepository
             foreach(var pair in request.Data)if(pair.Key is not ("roles" or "resetAccess" or "linkDriverId" or "inviteEmail" or "inviteSms" or "noInvite"))merged[pair.Key]=pair.Value?.DeepClone();merged["noInvite"]=true;merged["inviteEmail"]=false;merged["inviteSms"]=false;
             await tx.RollbackAsync(ct);var saved=await SaveModuleUser(new((long)linkedUser,(int)Id(user,"revision"),merged),actor,ip,ct);return saved.Ok?Resultado.Bien("Driver and linked user saved.",new{id=request.Id!.Value}):saved;
         }
-        if(before!=null&&(Text(data,"status")=="Inactive"||new[]{"truckId","vendorId"}.Any(k=>Number(before,k)!=Number(data,k)))&&await HasActiveFleetJobs(cn,tx,Id(before),ct))return Resultado.Mal("Resolve active dispatch assignments before changing company, equipment or driver status.");
+        if(before!=null&&await ValidateFleetDriverChange(cn,tx,Id(before),before,data,true,ct) is {} changeError)return Resultado.Mal(changeError);
         var directoryBefore=before==null?null:new JsonObject{["driverId"]=Id(before)};
         if(await PrepareDirectoryEquipment(cn,tx,data,directoryBefore,ct) is {} equipmentError)return Resultado.Mal(equipmentError);
         if(Text(data,"phone")!=""&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE phone=@p AND id_driver<>@id",ct,("p",Text(data,"phone")),("id",request.Id??0))>0)return Resultado.Mal("Phone is already assigned to another driver.");

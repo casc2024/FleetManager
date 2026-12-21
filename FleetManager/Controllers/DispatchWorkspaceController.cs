@@ -27,6 +27,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     }
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
     [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("order/{id:long}/cancel")] public Task<IActionResult> CancelOrder(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.CancelOrder(id,req.Revision,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/equipment")] public Task<IActionResult> JobEquipment(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJobEquipment(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
