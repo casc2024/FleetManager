@@ -153,3 +153,8 @@
 .tervox-cockpit .order-card .timeline-item td .badge{border-radius:2px}
 /* Friendly activation code block */
 .dispatch-activation-code{font-family:Consolas,monospace;font-size:14px;letter-spacing:1px;word-break:break-all;line-height:1.5;background:#f4f9fd;border:1px solid #c9dcec;border-radius:2px;padding:10px;color:#153f6b}
+
+/* Order status labels must remain readable in the compact manifest. */
+.dispatch-planner.dispatch-apex .dispatch-manifest-status{white-space:nowrap;word-break:normal;overflow-wrap:normal;flex-wrap:nowrap;font-size:11px;font-weight:600;line-height:1.4;min-width:max-content}
+.dispatch-planner.dispatch-apex .dispatch-manifest-status.cancelled{color:#b42318;background:#fff1f0;border-color:#f1b4ae}
+.dispatch-planner.dispatch-apex .dispatch-manifest> .table-wrap>table>thead th:nth-child(6){min-width:105px}

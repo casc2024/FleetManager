@@ -33,7 +33,7 @@ public partial class DispatchWorkspaceRepository
             data["id"]=id;jobs.Add(data);await Audit(cn,tx,"job",id,null,data,user,ip,ct,order:orderId,job:id);
         }
         foreach(var job in jobs){
-            if(preserveExisting&&existingIds.Contains(Id(job))||DispatchTruckPlan.Released(job)||Text(job,"startAt")!="")continue;
+            if(preserveExisting&&existingIds.Contains(Id(job))||Text(job,"status") is "Completed" or "Ended" or "Declined"||DispatchTruckPlan.Released(job)||Text(job,"startAt")!="")continue;
             var patch=new JsonObject{["requestedQuantity"]=plan.PerTruck,["orderUnit"]=plan.Unit,["plannedLoads"]=plan.LoadsPerTruck,["requestedLoads"]=plan.LoadsPerTruck,["running"]=plan.Running};
             if(patch.All(p=>JsonNode.DeepEquals(job[p.Key],p.Value)))continue;
             var after=Merge("job",job,patch);

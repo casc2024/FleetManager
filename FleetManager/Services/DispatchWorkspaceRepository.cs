@@ -132,10 +132,13 @@ public partial class DispatchWorkspaceRepository
         if(DispatchOrderForm.Prepare(project,before,req.Data,patch,(int)(Number(configuration,"exitDelay")??defaultGeofenceDelay)) is {} formError)return Resultado.Mal(formError);
         if(before==null&&!patch.ContainsKey("status"))patch["status"]="Assigned";
         patch["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);var after=Merge("order",before??selected.Defaults,patch);if(await ValidateMaterialVendor(cn,tx,after,before,ct) is {} supplierError)return Resultado.Mal(supplierError);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
-        TruckPlan? plan=null;
+        TruckPlan? plan=null;var adjustLoadTargets=false;
         if(after.ContainsKey("truckCount")){
             var calculated=DispatchTruckPlan.Calculate(after);if(calculated.Error!=null)return Resultado.Mal(calculated.Error);plan=calculated.Plan;
-            if(before!=null&&DispatchTruckPlan.Fields.Where(k=>k!="truckCount").Any(k=>!JsonNode.DeepEquals(before[k],after[k]))&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job j WHERE id_order=@o AND (j.data->>'releasedAt' IS NOT NULL OR j.data->>'startAt' IS NOT NULL OR EXISTS(SELECT 1 FROM dispatch.ticket t WHERE t.id_job=j.id_job))",ct,("o",req.Id))>0)return Resultado.Mal("Released or ticketed planning cannot be overwritten. Use an audited correction or a new order.");
+            var allocationChanges=before==null?Array.Empty<string>():DispatchTruckPlan.ChangedAllocationFields(before,after);
+            adjustLoadTargets=before!=null&&Text(before,"orderUnit")=="load"&&Text(after,"orderUnit")=="load"&&allocationChanges.Length==1&&allocationChanges[0]=="quantityPerTruck";
+            if(adjustLoadTargets&&Text(before!,"status") is "Completed" or "Cancelled")return Resultado.Mal("Closed orders cannot have their load targets changed.");
+            if(before!=null&&allocationChanges.Length>0&&!adjustLoadTargets&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job j WHERE id_order=@o AND (j.data->>'releasedAt' IS NOT NULL OR j.data->>'startAt' IS NOT NULL OR EXISTS(SELECT 1 FROM dispatch.ticket t WHERE t.id_job=j.id_job))",ct,("o",req.Id))>0)return Resultado.Mal("This order has released jobs or tickets. Units, capacity and Running cannot be overwritten. Load counts can be adjusted without changing existing tickets.");
             after["plannedLoads"]=plan!.TotalLoads;after["plannedQuantity"]=plan.TotalQuantity;after["requestedLoads"]=plan.TotalLoads;after["requestedTons"]=plan.EstimatedTons??0;after["loadsPerTruck"]=plan.LoadsPerTruck;after["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);
         }
         else after["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);
@@ -150,7 +153,11 @@ public partial class DispatchWorkspaceRepository
           """;
         var id=await Scalar(cn,tx,sql,ct,("p",(long)projectId),("pickup",Text(after,"pickup")),("delivery",Text(after,"delivery")),("material",Text(after,"material")),("start",Text(after,"scheduledStart")),("loads",(int)(Number(after,"requestedLoads")??1)),("unit",Text(after,"rateType")),("rate",Number(after,"vendorRate")??0),("status",Text(after,"status")),("ins",Text(after,"instructions")),("u",user),("data",after.ToJsonString()),("id",req.Id??0));
         if(before==null)await Execute(cn,tx,"UPDATE dispatch.dispatch_order SET order_no='ORD-'||lpad(id_order::text,6,'0') WHERE id_order=@id",ct,("id",id));
-        if(plan!=null&&await ReconcileTruckRooms(cn,tx,id,after,plan,user,ip,ct,before!=null&&new[]{"quantityPerTruck","orderUnit","capacityUnit","truckCapacity","running"}.All(k=>JsonNode.DeepEquals(before[k],after[k]))) is {} roomError)return Resultado.Mal(roomError);
+        if(adjustLoadTargets&&plan!=null){
+            var activeJobs=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@id FOR UPDATE OF j",ct,("id",id))).OfType<JsonObject>().Where(j=>Text(j,"status") is not ("Completed" or "Cancelled" or "Ended" or "Declined"));
+            foreach(var job in activeJobs)if(await UpdateJobLoadTarget(cn,tx,job,plan.LoadsPerTruck,user,ip,ct) is {} loadError)return Resultado.Mal(loadError);
+        }
+        if(plan!=null&&await ReconcileTruckRooms(cn,tx,id,after,plan,user,ip,ct,before!=null&&DispatchTruckPlan.ChangedAllocationFields(before,after).Length==0) is {} roomError)return Resultado.Mal(roomError);
         if(plan!=null)await RecalculatePlannedTotals(cn,tx,id,user,ct);
         await SaveZones(cn,tx,id,before,after,user,ct);
         await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});

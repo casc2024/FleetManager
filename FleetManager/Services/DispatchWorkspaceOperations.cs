@@ -80,7 +80,7 @@ public partial class DispatchWorkspaceRepository
                 await tx.CommitAsync(ct);return Resultado.Bien("Load already captured.",new{id=Id(existing),alreadyCaptured=true});
             }
         }
-        if(token!=null&&Text(job,"status") is not ("In progress" or "In Transit" or "Completed"))return Resultado.Mal("Start the released job before capturing a ticket.");
+        if(token!=null&&Text(job,"status") is not ("In progress" or "In Transit"))return Resultado.Mal("Tickets can only be captured while the job is in progress. Completed jobs are read-only.");
         if(Text(job,"status") is "Cancelled" or "Unassigned"||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job or order is cancelled.");
         if(token!=null)user="driver:"+Text(job,"driverName");
         if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE status<>'Voided' AND lower(regexp_replace(ticket_number,'[^A-Za-z0-9]','','g'))=lower(regexp_replace(@n,'[^A-Za-z0-9]','','g'))",ct,("n",req.TicketNumber))>0)return Resultado.Mal("This ticket number already exists in this Dispatch workspace. Review the original rather than creating another load.");
@@ -135,7 +135,7 @@ public partial class DispatchWorkspaceRepository
         foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
         foreach(var key in new[]{"projectNotes","orderNotes","chargeToAccount"})order.Remove(key);
         if(order["orderMaterials"] is JsonArray materials)foreach(var material in materials.OfType<JsonObject>()){material.Remove("buyPrice");material.Remove("sellPrice");}
-        var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j ORDER BY t.load_no",ct,("j",Id(job)));
+        var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j AND t.status<>'Voided' ORDER BY t.load_no",ct,("j",Id(job)));
         foreach(var t in tickets.OfType<JsonObject>()){t.Remove("rate");t.Remove("freight");t.Remove("review");}
         return new(){["job"]=job.DeepClone(),["order"]=order.DeepClone(),["tickets"]=tickets,["messages"]=await Messages(Id(order),Id(job),ct)};
     }

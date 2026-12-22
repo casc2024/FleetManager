@@ -9,6 +9,9 @@ public static class DispatchTruckPlan
     public static readonly string[] TruckTypes=["Tri-Axle Dump Truck","End Dump","Side Dump","Live-Bottom","Truck and Pup","Semi Truck/Trailer","Other","Triaxle/Triaxle Pup","Triaxle/Tandem Pup","Pneumatic Tanker","Bumper Trailer"];
     public static readonly string[] Fields=["truckCount","quantityPerTruck","orderUnit","truckCapacity","capacityUnit","running","etaEnabled","plannedLoads","plannedQuantity"];
     public static readonly string[] Numeric=["truckCount","quantityPerTruck","truckCapacity","plannedLoads","plannedQuantity"];
+    // Derived totals and display-only ETA preferences are not allocation edits.
+    // JSON number representations and absent unchecked flags are equivalent.
+    public static string[] ChangedAllocationFields(JsonObject before,JsonObject after)=>new[]{"quantityPerTruck","orderUnit","truckCapacity","capacityUnit","running"}.Where(key=>key=="running"?Flag(before,key)!=Flag(after,key):key is "quantityPerTruck" or "truckCapacity"?Number(before,key)!=Number(after,key):Text(before,key)!=Text(after,key)).ToArray();
     public static (TruckPlan? Plan,string? Error) Calculate(JsonObject data)
     {
         var n=Number(data,"truckCount");var q=Number(data,"quantityPerTruck");var c=Number(data,"truckCapacity");var unit=Text(data,"orderUnit");var capacityUnit=Text(data,"capacityUnit");

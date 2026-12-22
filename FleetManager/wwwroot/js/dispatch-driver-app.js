@@ -37,7 +37,7 @@
       if (!record(entry) || !record(entry.job)) return;
       result[token] = Object.assign({}, entry, {
         token: token, order: record(entry.order) ? entry.order : {},
-        tickets: Array.isArray(entry.tickets) ? entry.tickets.filter(record) : [],
+        tickets: Array.isArray(entry.tickets) ? entry.tickets.filter(t=>record(t)&&t.status!=="Voided") : [],
         messages: Array.isArray(entry.messages) ? entry.messages.filter(record) : []
       });
     });
@@ -134,13 +134,14 @@
     }).then(function (rows) {
       var old = jobStore(), storeMap = {};
       rows.forEach(function (r) {
-        if (r.full) storeMap[r.token] = {
+        if (r.full && Number(old[r.token]?.job?.revision||0)>Number(r.full.job?.revision||0)) storeMap[r.token]=old[r.token];
+        else if (r.full) storeMap[r.token] = {
           token: r.token, job: r.full.job, order: r.full.order,
           tickets: r.full.tickets || [], messages: r.full.messages || [], at: Date.now()
         };
         else if (old[r.token]) {
           storeMap[r.token] = old[r.token];
-          storeMap[r.token].job.status = r.listStatus;
+          if(storeMap[r.token].job.status!=='Completed'||r.listStatus==='Cancelled')storeMap[r.token].job.status = r.listStatus;
         }
       });
       write(LS.jobs, storeMap);
@@ -151,6 +152,7 @@
   function loadJob(token) {
     return api("/mobile/" + encodeURIComponent(token)).then(function (full) {
       var storeMap = jobStore();
+      if(Number(storeMap[token]?.job?.revision||0)>Number(full.job?.revision||0))return storeMap[token];
       storeMap[token] = {
         token: token, job: full.job, order: full.order,
         tickets: full.tickets || [], messages: full.messages || [], at: Date.now()
@@ -253,7 +255,7 @@
   }
   function captureAvailable(entry) {
     const job=entry.job||{}, limit=assignedLoads(job);
-    return ['In progress','In Transit','Completed'].includes(job.status)&&entry.order?.status!=='Cancelled'&&(limit==='—'||(entry.tickets||[]).filter(t=>t.status!=='Voided').length<Number(limit));
+    return ['In progress','In Transit'].includes(job.status)&&entry.order?.status!=='Cancelled'&&(limit==='—'||(entry.tickets||[]).filter(t=>t.status!=='Voided').length<Number(limit));
   }
   function localDay() {
     var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -312,7 +314,7 @@
   function renderJob() {
     var entry = jobStore()[state.token];
     if (!entry) { state.view = "jobs"; return renderJobs(); }
-    var j = entry.job || {}, o = entry.order || {}, tickets = entry.tickets || [];
+    var j = entry.job || {}, o = entry.order || {}, tickets = (entry.tickets || []).filter(t=>t.status!=="Voided");
     var actions = statusActions(j.status).map(function (a) {
       return '<button class="tvx-' + a[2] + '" data-status="' + a[0] + '">' + a[1] + '</button>';
     }).join("");
@@ -343,12 +345,12 @@
       '<button class="tvx-back" id="tvxBack">‹ Jobs</button>' +
       '<div class="tvx-detail-head"><span class="tvx-order">Order ' + esc(o.orderNo || "—") + '</span>' +
       '<span class="' + statusClass(j.status) + '">' + esc(j.status || "—") + '</span></div>' +
-      (actions ? '<div class="tvx-actions">' + actions + '</div>' : "") +
-      '<a class="tvx-back" href="#tvxMessages">Messages with Dispatch ↓</a>' +
+      (j.status==='Completed'?'<p class="tvx-panel" role="status"><strong>Job completed</strong></p>':(actions ? '<div class="tvx-actions">' + actions + '</div>' : "")) +
+      (j.status==='Completed'?'':'<a class="tvx-back" href="#tvxMessages">Messages with Dispatch ↓</a>') +
       '<section class="tvx-panel">' + rows + '</section>' +
       capture +
       '<h3 class="tvx-h3">Tickets</h3>' + ticketRows +
-      messageCard(o, j);
+      (j.status==='Completed'?'':messageCard(o, j));
 
     renderShell(body);
     wireJob(o, j);
@@ -356,7 +358,7 @@
   function openTicket(ticket) {
     if(!ticket)return;
     const token=state.token,entry=jobStore()[token],dialog=document.createElement('dialog');dialog.className='tvx-panel';dialog.style.cssText='max-width:92vw;width:480px;max-height:90vh;overflow:auto';
-    const editable=ticket.status!=='Voided'&&['In progress','In Transit','Completed'].includes(entry.job.status)&&entry.order.status!=='Cancelled';
+    const editable=ticket.status!=='Voided'&&['In progress','In Transit'].includes(entry.job.status)&&entry.order.status!=='Cancelled';
     dialog.innerHTML='<h3>Ticket #'+esc(ticket.ticketNumber)+'</h3><p>'+esc(ticket.status)+' · '+esc(ticket.netTons)+' net tons</p>'+(ticket.hasPhoto?'<img style="max-width:100%;max-height:55vh;object-fit:contain" src="'+API+'/mobile/'+encodeURIComponent(token)+'/photo/'+ticket.id+'" alt="Original ticket">':'')+'<div class="tvx-actions">'+(editable?'<button type="button" class="tvx-primary" data-correction="replace">Replace ticket</button>':'')+'<button type="button" class="tvx-ghost" data-correction="close">Close</button></div>';
     document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
     dialog.addEventListener('click',async e=>{const b=e.target.closest('[data-correction]');if(!b)return;const action=b.dataset.correction;if(action==='close'){dialog.close();return;}if(action!=='replace'||state.busy||!editable)return;
@@ -460,7 +462,7 @@
         state.busy = false;
         toast(status === "Declined" ? "Job declined." : "Job updated: " + status + ".");
         return loadJob(state.token).then(function () {
-          if (status === "Declined" || status === "Completed") { state.view = "jobs"; state.token = null; }
+          if (status === "Declined") { state.view = "jobs"; state.token = null; }
           render();
         });
       }).catch(function (e) { state.busy = false; toast(e.message, true); });

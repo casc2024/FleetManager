@@ -8,7 +8,7 @@ public partial class DispatchWorkspaceRepository
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var job=(await Rows(cn,tx,JobSelect+" WHERE j.token=@token FOR UPDATE OF j",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();
-        if(job==null||Text(job,"status") is not ("In progress" or "In Transit" or "Completed")||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job is not available for ticket correction.");
+        if(job==null||Text(job,"status") is not ("In progress" or "In Transit")||Text(job,"orderStatus")=="Cancelled")return Resultado.Mal("This job is not available for ticket correction.");
         var before=(await Rows(cn,tx,TicketSelect+" WHERE t.id_ticket=@id AND COALESCE(t.id_job,legacy.id_job)=@job FOR UPDATE OF t",ct,("id",id),("job",Id(job)))).OfType<JsonObject>().FirstOrDefault();
         if(before==null)return Resultado.Mal("Ticket not found on this driver job.");
         if(Text(before,"status")=="Voided"){await tx.CommitAsync(ct);return Resultado.Bien("Ticket already voided.");}

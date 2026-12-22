@@ -31,6 +31,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpPost("job/{id:long}/transition")] public Task<IActionResult> TransitionJob(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.TransitionJob(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/equipment")] public Task<IActionResult> JobEquipment(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJobEquipment(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("job/{id:long}/planned-load")] public Task<IActionResult> AddPlannedLoad(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.AddPlannedLoad(id,req,U(),HttpContext.Ip(),ct));
+    [HttpPost("job/{id:long}/planned-load-count")] public Task<IActionResult> SetPlannedLoads(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SetPlannedLoads(id,req,U(),HttpContext.Ip(),ct));
     [HttpPost("jobs/send")] public Task<IActionResult> SendJobs([FromBody]WorkspaceBulkJobs req,CancellationToken ct)=>Run(async()=>await repo.SendJobs(req,U(),HttpContext.Ip(),ct));
     [HttpPost("drivers/{driver:long}/pairing")] public Task<IActionResult> PairDriver(long driver,CancellationToken ct)=>Run(async()=>await repo.CreateDriverPairing(driver,U(),ct));
     [HttpGet("notifications")] public Task<IActionResult> Notifications(CancellationToken ct)=>Run(async()=>await repo.WebNotifications(U(),User.CanManageDispatch(),ct));
