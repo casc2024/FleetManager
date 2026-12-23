@@ -132,7 +132,12 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);
         var job=(await Rows(cn,null,JobSelect+" WHERE j.token=@token",ct,("token",token))).OfType<JsonObject>().FirstOrDefault();if(job==null||!DispatchTruckPlan.Released(job)&&Text(job,"status") is not ("Accepted" or "In progress" or "Paused" or "Completed" or "Declined" or "Cancelled"))return null;
         var order=(await Rows(cn,null,OrderSelect+" WHERE o.id_order=@o",ct,("o",Id(job,"orderId")))).OfType<JsonObject>().Single();
-        foreach(var k in new[]{"customerRate","vendorRate","driverRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","driverRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
+        var project=(await Rows(cn,null,ProjectSelect+" WHERE p.id_project=@id",ct,("id",Id(order,"projectId")))).OfType<JsonObject>().FirstOrDefault();
+        var showDriverRate=project!=null&&Flag(project,"showDriverRateInMobile")&&!Flag(job,"driverRatePending");
+        var driverRate=Number(job,"driverRate");var driverRateType=RateBasis(job,"driverRate");
+        DispatchPermissions.RemoveRates(job);DispatchPermissions.RemoveRates(order);
+        if(showDriverRate&&driverRate!=null){job["driverRate"]=driverRate.Value;job["driverRateType"]=driverRateType;}
+        foreach(var k in new[]{"customerRate","vendorRate","payable","receivable","driverPhone","token","internalNotes","materialBuyPrice","materialSellPrice","documentUrl","customerRateType","vendorRateType","customerRateCard","vendorRateCard","vendorRatePending","driverRatePending"}){job.Remove(k);order.Remove(k);}
         foreach(var key in new[]{"projectNotes","orderNotes","chargeToAccount"})order.Remove(key);
         if(order["orderMaterials"] is JsonArray materials)foreach(var material in materials.OfType<JsonObject>()){material.Remove("buyPrice");material.Remove("sellPrice");}
         var tickets=await Rows(cn,null,TicketSelect+" WHERE COALESCE(t.id_job,legacy.id_job)=@j AND t.status<>'Voided' ORDER BY t.load_no",ct,("j",Id(job)));

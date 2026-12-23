@@ -32,7 +32,32 @@
   async function recognize(image,{signal,logger}={}){
     let worker;const abortError=()=>new DOMException('Reading cancelled.','AbortError');
     const cancelled=new Promise((_,reject)=>{if(signal?.aborted)reject(abortError());else signal?.addEventListener('abort',()=>{void worker?.terminate();reject(abortError());},{once:true});});
-    const work=(async()=>{await load();if(signal?.aborted)throw abortError();worker=await root.Tesseract.createWorker('eng',1,{logger});if(signal?.aborted){await worker.terminate();throw abortError();}try{await worker.setParameters({preserve_interword_spaces:'1'});const result=await worker.recognize(image);return {text:String(result.data.text||'').slice(0,30000),confidence:Math.max(0,Math.min(100,Number(result.data.confidence)||0))};}finally{await worker.terminate();}})();
+    const work=(async()=>{await load();if(signal?.aborted)throw abortError();worker=await root.Tesseract.createWorker('eng',1,{logger});if(signal?.aborted){await worker.terminate();throw abortError();}try{
+      await worker.setParameters({preserve_interword_spaces:'1'});
+      const result=await worker.recognize(image);let text=String(result.data.text||'').slice(0,30000),confidence=Math.max(0,Math.min(100,Number(result.data.confidence)||0));
+      // Folded tickets can cause page segmentation to skip the entire weight block.
+      // Retry overlapping regions only when the net weight was not recognized.
+      if(parse(text).tons==null&&root.createImageBitmap&&root.document){
+        let bitmap;
+        try{
+          bitmap=await root.createImageBitmap(image);
+          const canvas=root.document.createElement('canvas');
+          for(const top of [.45,.20]){
+            if(signal?.aborted)throw abortError();
+            const height=Math.min(bitmap.height-top*bitmap.height,bitmap.height*.55),scale=Math.min(3,2000/bitmap.width);
+            canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(height*scale);
+            canvas.getContext('2d').drawImage(bitmap,0,bitmap.height*top,bitmap.width,height,0,0,canvas.width,canvas.height);
+            await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:'6'});
+            const retry=await worker.recognize(canvas),retryText=String(retry.data.text||'').slice(0,15000),parsed=parse(retryText);
+            if(parsed.tons!=null){
+              const combined=(text+'\n'+retryText).slice(0,30000);
+              if(parse(combined).tons===parsed.tons){text=combined;confidence=Math.min(confidence,Math.max(0,Math.min(100,Number(retry.data.confidence)||0)));break;}
+            }
+          }
+        }catch(error){if(signal?.aborted)throw abortError();}finally{bitmap?.close();}
+      }
+      return {text,confidence};
+    }finally{await worker.terminate();}})();
     return Promise.race([work,cancelled]);
   }
   root.DispatchTicketOcr={parse,recognize};if(typeof module==='object')module.exports={parse};

@@ -39,6 +39,11 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     [HttpGet("company-settings")]public Task<IActionResult> CompanySettings(CancellationToken ct)=>Run(async()=>await repo.CompanySettings(ct));
     [HttpGet("module-users")]public Task<IActionResult> ModuleUsers(CancellationToken ct)=>Run(async()=>await repo.ModuleUsers(ct));
     [HttpGet("accounts")]public Task<IActionResult> Accounts(CancellationToken ct)=>Run(async()=>await repo.Accounts(ct));
+    [HttpGet("material-types")]public Task<IActionResult> MaterialTypes(CancellationToken ct)=>Run(async()=>await repo.MaterialTypes(ct));
+    [HttpPost("material-types")]public Task<IActionResult> SaveMaterialType([FromBody]WorkspaceCommand request,CancellationToken ct){
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage material types."}));
+        return Run(async()=>await repo.SaveMaterialType(request,U(),HttpContext.Ip(),ct));
+    }
     [HttpGet("materials")]public Task<IActionResult> Materials(CancellationToken ct)=>Run(async()=>await repo.Materials(ct));
     [HttpGet("equipment")]public Task<IActionResult> Equipment(CancellationToken ct)=>Run(async()=>await repo.Equipment(ct));
     [HttpGet("configuration")]public Task<IActionResult> Configuration(CancellationToken ct)=>Run(async()=>await repo.Configuration(ct));
@@ -98,10 +103,12 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
             if(request.Id is null or 0){request.Data["inviteEmail"]=true;request.Data["noInvite"]=false;}
             if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")&&!email.Configurado)return Resultado.Mal(email.ErrorConfiguracion??"Email invitations are not configured on this server.");
             if(DispatchWorkspaceRules.Flag(request.Data,"inviteSms")&&!sms.Configurado)return Resultado.Mal("SMS invitations are not configured. Choose Do not send an invitation or configure SMS first.");
-            var origin=DirectoryBaseUrl();if(origin==null)return Resultado.Mal("Configure PUBLIC_BASE_URL with the HTTPS application address before creating user setup links.");
+            var requiresSetup=request.Id is null or 0||DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")||DispatchWorkspaceRules.Flag(request.Data,"inviteSms")||DispatchWorkspaceRules.Flag(request.Data,"resetAccess");
+            if(!requiresSetup){var existing=(await repo.ModuleUsers(ct)).OfType<JsonObject>().SingleOrDefault(u=>DispatchWorkspaceRules.Number(u,"id")==request.Id);requiresSetup=existing!=null&&DispatchWorkspaceRules.Number(existing,"authUserId")==null;}
+            var origin=DirectoryBaseUrl();if(origin==null&&requiresSetup)return Resultado.Mal("Configure PUBLIC_BASE_URL with the HTTPS application address before creating user setup links.");
             var result=await repo.SaveModuleUser(request,U(),HttpContext.Ip(),ct);if(!result.Ok)return result;
             var details=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!.AsObject();var token=details["setupToken"]?.ToString();details.Remove("setupToken");
-            if(!string.IsNullOrEmpty(token)){
+            if(!string.IsNullOrEmpty(token)&&origin!=null){
                 var link=$"{origin}/dispatch-user-setup/{token}";details["setupUrl"]=link;
                 var failures=new List<string>();
                 try{if(DispatchWorkspaceRules.Flag(request.Data,"inviteEmail")){var invitation=DispatchUserInvitation.Create(origin,link,DispatchWorkspaceRules.Text(request.Data,"firstName")+" "+DispatchWorkspaceRules.Text(request.Data,"lastName"),details["username"]?.ToString()??"");var sent=await email.EnviarAsync([DispatchWorkspaceRules.Text(request.Data,"email")],[],[],invitation.Subject,invitation.Html,invitation.Text,ct);details["emailAccepted"]=sent.ok;if(!sent.ok)failures.Add(sent.error??"Email invitation could not be delivered.");}
@@ -110,6 +117,10 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
             }
             return Resultado.Bien("User and individual sign-in account saved.",details);
         });
+    }
+    [HttpPost("fleet-drivers/{id:long}/delete")]public Task<IActionResult> RemoveFleetDriver(long id,[FromBody]WorkspaceCommand request,CancellationToken ct){
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can delete drivers."}));
+        return Run(async()=>await repo.RemoveFleetDriver(id,request.Revision,U(),HttpContext.Ip(),ct));
     }
     [HttpGet("fleet-drivers")] public Task<IActionResult> FleetDrivers(CancellationToken ct)=>Run(async()=>await repo.FleetDrivers(ct));
     [HttpPost("fleet-drivers")] public Task<IActionResult> SaveFleetDriver([FromBody]WorkspaceCommand req,CancellationToken ct){

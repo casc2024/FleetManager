@@ -71,9 +71,20 @@
       const vendors=[...new Set(s.jobs.map(j=>j.vendor).filter(Boolean))].filter(v=>v.toLowerCase().includes(this.vendorQuery.toLowerCase())).sort();
       return `<aside class="dispatch-resource-panel">${this.statusPanel()}<div class="dispatch-resource-heading"><h3>PERSONNEL & CONTRACTORS</h3>${c.btn('new-driver','+ Driver')}</div><nav class="dispatch-resource-tabs" aria-label="Dispatch resources">${['Driver','Vendor'].map(v=>c.btn('board-side',v==='Driver'?'Drivers':'Vendors',v,`aria-pressed="${this.side===v}"`)).join('')}</nav>${this.side==='Driver'?`<div class="dispatch-resource-search"><input id="driverSearch" type="search" value="${c.esc(c.driverQuery())}" placeholder="Search drivers or truck" aria-label="Search drivers">${c.driverQuery()?c.btn('board-clear-driver','×','','aria-label="Clear driver search"'):''}</div>${this.driverFilters()}<p class="muted">Drag an eligible driver onto an order, or select Assign.</p>${driverTiles}`:`<input id="boardVendorSearch" type="search" value="${c.esc(this.vendorQuery)}" placeholder="Search vendors" aria-label="Search vendors">${c.btn('board-vendor','All vendors','',`aria-pressed="${!this.vendor}"`)}${vendors.map(v=>c.btn('board-vendor',c.esc(v),c.esc(v),`aria-pressed="${this.vendor===v}"`)).join('')||'<p>No vendors recorded on jobs.</p>'}`}</aside>`;
     }
+    calendarStatus(order) {
+      if(['Cancelled','Canceled'].includes(order.status))return 'cancelled';
+      const jobs=this.c.state().jobs.filter(j=>j.orderId===order.id);
+      if(jobs.some(j=>['In progress','In Transit'].includes(j.status)))return 'transit';
+      const remaining=jobs.filter(j=>!['Cancelled','Declined','Ended'].includes(j.status));
+      if(remaining.length&&remaining.every(j=>j.status==='Completed'))return 'complete';
+      if(jobs.length&&jobs.every(j=>['Cancelled','Canceled'].includes(j.status)))return 'cancelled';
+      if(!jobs.length&&order.status==='Completed')return 'complete';
+      if(!jobs.length&&['In progress','In Transit'].includes(order.status))return 'transit';
+      return '';
+    }
     calendar() {
       const c=this.c,range=this.range(),selected=this.selection(range),days=Array.from({length:this.endDay?Math.round((day(range.to)-day(range.from))/86400000)+1:this.week?7:1},(_,i)=>shift(range.from,i));
-      return `<div class="dispatch-calendar ${this.week?'':'single'}" aria-label="Dispatch calendar">${days.map(d=>`<section class="dispatch-calendar-day ${d===this.day?'selected':''}"><h3>${c.btn('board-day',c.date(d),d)}</h3>${selected.orders.filter(o=>o.serviceDate===d).map(o=>`<button type="button" class="dispatch-calendar-order" data-action="board-open-order" data-id="${o.id}"><strong>${c.esc(o.orderNo)}</strong><span>${c.esc(o.name)}</span><small>${c.esc(o.scheduledStart||'Time pending')} · ${selected.jobs.filter(j=>j.orderId===o.id).length} jobs</small></button>`).join('')||'<small>No orders</small>'}</section>`).join('')}</div>`;
+      return `<div class="dispatch-calendar ${this.week?'':'single'}" aria-label="Dispatch calendar">${days.map(d=>`<section class="dispatch-calendar-day ${d===this.day?'selected':''}"><h3>${c.btn('board-day',c.date(d),d)}</h3>${selected.orders.filter(o=>o.serviceDate===d).map(o=>`<button type="button" class="dispatch-calendar-order ${this.calendarStatus(o)}" data-action="board-open-order" data-id="${o.id}"><strong>${c.esc(o.orderNo)}</strong><span>${c.esc(o.name)}</span><small>${c.esc(o.scheduledStart||'Time pending')} · ${selected.jobs.filter(j=>j.orderId===o.id).length} jobs</small></button>`).join('')||'<small>No orders</small>'}</section>`).join('')}</div>`;
     }
     drivers() {
       const c=this.c,s=c.state(),jobs=this.selection().jobs,rows=s.drivers.filter(d=>d.active&&(!(c.query()||this.status||this.vendor)||jobs.some(j=>j.driverId===d.id))&&(!c.driverQuery()||[d.name,d.phone].some(v=>String(v||'').toLowerCase().includes(c.driverQuery().toLowerCase())))),p=c.paginate(rows,'board-drivers');

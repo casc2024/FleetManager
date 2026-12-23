@@ -19,20 +19,23 @@ public partial class DispatchWorkspaceRepository
         foreach(var target in req.Jobs){
             var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",target.Id))).OfType<JsonObject>().FirstOrDefault();
             if(before==null||Id(before,"revision")!=target.Revision)return Resultado.Mal("A selected job changed. Refresh and select the jobs again. No changes were saved.");
-            if(req.Action!="cancel"&&Text(before,"orderStatus") is ("Completed" or "Cancelled"))return Resultado.Mal("Closed orders cannot be changed by a bulk action.");
+            if(req.Action=="unassign"&&Text(before,"orderStatus") is ("Completed" or "Cancelled")||req.Action=="edit"&&Text(before,"orderStatus")=="Cancelled")return Resultado.Mal("Closed orders cannot be changed by a bulk action.");
             if(req.Action=="cancel"&&Text(before,"status")=="Cancelled")continue;
             if(req.Action=="unassign"){
                 if(Text(before,"status") is not ("Unassigned" or "Assigned" or "Sent" or "Accepted" or "Declined")||Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0)return Resultado.Mal("Started, completed or ticketed jobs cannot be unassigned in bulk. No changes were saved.");
             }
-            if(req.Action=="edit"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0))return Resultado.Mal("Executed or ticketed jobs cannot have planning, equipment or rates overwritten in bulk.");
+            var keepExecutionState=req.Action=="edit"&&(Text(before,"status") is "Completed" or "Cancelled" or "Ended" or "Declined"||Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0);
             var patch=req.Action=="edit"?(JsonObject)req.Data!.DeepClone():new JsonObject{["status"]=req.Action=="unassign"?"Unassigned":"Cancelled"};
             if(req.Action=="unassign"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["truck"]="";patch["trailer"]="";}
-            if(req.Action=="unassign"||req.Action=="edit"&&DispatchTruckPlan.Released(before)){patch["releasedAt"]=null;patch["releasedBy"]=null;if(req.Action=="edit")patch["status"]="Assigned";}
+            if(req.Action=="unassign"||req.Action=="edit"&&!keepExecutionState&&DispatchTruckPlan.Released(before)){patch["releasedAt"]=null;patch["releasedBy"]=null;if(req.Action=="edit")patch["status"]="Assigned";}
             patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;
             var after=Merge("job",before,patch);
             if(req.Action=="edit"&&req.Data!.ContainsKey("requestedQuantity")&&Text(after,"orderUnit")!=""){
                 var calculation=DispatchTruckPlan.Calculate(new(){["truckCount"]=1,["quantityPerTruck"]=after["requestedQuantity"]?.DeepClone(),["truckCapacity"]=after["truckCapacity"]?.DeepClone(),["orderUnit"]=Text(after,"orderUnit"),["capacityUnit"]=Text(after,"capacityUnit")});
-                if(calculation.Error!=null)return Resultado.Mal(calculation.Error);after["plannedLoads"]=calculation.Plan!.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
+                if(calculation.Error!=null)return Resultado.Mal(calculation.Error);
+                var occupied=await Scalar(cn,tx,"SELECT GREATEST(count(*),COALESCE(max(load_no),0)) FROM dispatch.ticket WHERE id_job=@j AND status<>'Voided'",ct,("j",target.Id));
+                if(calculation.Plan!.LoadsPerTruck<occupied)return Resultado.Mal("The load target cannot be below the number or sequence of existing active tickets.");
+                after["plannedLoads"]=calculation.Plan.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
             }
             if(Validate("job",after) is {} error)return Resultado.Mal(error);
             changes.Add((before,after));

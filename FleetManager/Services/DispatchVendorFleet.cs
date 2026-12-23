@@ -64,8 +64,10 @@ public partial class DispatchWorkspaceRepository
         if(before!=null&&await ValidateFleetDriverChange(cn,tx,Id(before),before,data,true,ct) is {} changeError)return Resultado.Mal(changeError);
         var directoryBefore=before==null?null:new JsonObject{["driverId"]=Id(before)};
         if(await PrepareDirectoryEquipment(cn,tx,data,directoryBefore,ct) is {} equipmentError)return Resultado.Mal(equipmentError);
-        if(Text(data,"phone")!=""&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE phone=@p AND id_driver<>@id",ct,("p",Text(data,"phone")),("id",request.Id??0))>0)return Resultado.Mal("Phone is already assigned to another driver.");
-        if(Text(data,"email")!=""&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE lower(profile->>'email')=lower(@p) AND id_driver<>@id",ct,("p",Text(data,"email")),("id",request.Id??0))>0)return Resultado.Mal("Email is already assigned to another driver.");
+        var contacts=(await ReadDriverContacts(cn,tx,ct)).OfType<JsonObject>();
+        if(DriverContactConflict(contacts,data,request.Id) is {} contactError)return Resultado.Mal(contactError);
+        var directoryUsers=(await ReadModuleUsers(cn,tx,ct)).OfType<JsonObject>().Where(u=>!Flag(u,"deleted")&&(request.Id==null||Number(u,"driverId")!=request.Id));
+        foreach(var key in new[]{"email","phone"})if(directoryUsers.Any(u=>DispatchModuleUser.SameContact(u,data,key)))return Resultado.Mal($"{(key=="email"?"Email address":"Phone number")} already belongs to a user. Assign the Driver role in Users to link that person instead of creating a duplicate.");
         data["revision"]=request.Revision+1;data["invitationStatus"]=Flag(data,"noInvite")?"Not requested":"Pending";
         var id=await Scalar(cn,tx,before==null?"INSERT INTO dispatch.driver(name,phone,is_active,profile) VALUES(@n,@p,@a,@d::jsonb) RETURNING id_driver":"UPDATE dispatch.driver SET name=@n,phone=@p,is_active=@a,profile=@d::jsonb WHERE id_driver=@id RETURNING id_driver",ct,("n",Text(data,"firstName")+" "+Text(data,"lastName")),("p",Text(data,"phone")),("a",Text(data,"status")=="Active"),("d",data.ToJsonString()),("id",request.Id??0));
         await SyncDriverEquipment(cn,tx,id,data,Text(data,"status")=="Active",actor,ct);

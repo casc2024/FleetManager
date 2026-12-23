@@ -321,7 +321,7 @@
     var rows = [
       ["Pickup", o.pickup, "pickup"], ["Pickup address", o.pickupAddress, "pickup"], ["Drop-off", o.delivery, "delivery"], ["Drop-off address", o.deliveryAddress, "delivery"], ["Material", o.material || "From Dispatch"],
       ["Scheduled", o.scheduledStart], ["Loads", (tickets.filter(t=>t.status!=='Voided').length) + " / " + assignedLoads(j)],
-      ["Truck", j.truck], ["Instructions", o.instructions]
+      ["Truck", j.truck], ["Driver rate", j.driverRate==null?null:new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4}).format(j.driverRate)+' / '+j.driverRateType], ["Instructions", o.instructions]
     ].filter(function (r) { return r[1]; }).map(function (r) {
       var value = r[2] ? window.DispatchDriverMaps.link(o[r[2]], o[r[2]+'Address'], r[1], r[2]) : esc(r[1]);
       return '<div class="tvx-row"><span>' + esc(r[0]) + '</span><b>' + value + '</b></div>';
@@ -376,7 +376,7 @@
       '<div id="tvxPreview" class="tvx-preview"></div>' +
       '<label class="tvx-label">Ticket number</label>' +
       '<input id="tvxTicketNo" class="tvx-in" maxlength="40" placeholder="e.g. 100245">' +
-      '<label class="tvx-label">Net US short tons</label><input id="tvxTons" class="tvx-in" inputmode="decimal" placeholder="23.93">' +
+      '<label class="tvx-label">Net US short tons</label><input id="tvxTons" class="tvx-in" inputmode="decimal" placeholder="Enter net tons">' +
       '<p id="tvxOcrStatus" role="status">Ticket number and net tons are read automatically after selecting a photo.</p>' +
       '<label><input type="checkbox" id="tvxVerified"> I checked the ticket number and net tons against the photo.</label>' +
       '<button type="button" class="tvx-primary" id="tvxSaveTicket">Submit ticket</button>' +

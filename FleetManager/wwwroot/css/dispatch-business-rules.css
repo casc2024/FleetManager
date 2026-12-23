@@ -24,3 +24,20 @@
 .approval-issue-filters{display:flex;gap:5px;flex-wrap:wrap;align-self:flex-end}.approval-issue-filters button[aria-pressed="true"]{background:#235b88;color:white}.toolbar:has(.approval-issue-filters) .date-input{min-width:225px}
 
 .dispatch-driver-dragging [data-board-driver]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
+
+.tervox-cockpit [data-job-row] .job-billing-difference{display:inline-block;white-space:nowrap;font-weight:700}
+.tervox-cockpit [data-job-row] .job-billing-difference.positive{color:#1565c0}
+.tervox-cockpit [data-job-row] .job-billing-difference.negative{color:#c62828}
+
+.tervox-cockpit .dispatch-planner .dispatch-calendar-order.complete{background:#e3f3e8;border-color:#b4d7c1}
+.tervox-cockpit .dispatch-planner .dispatch-calendar-order.transit{background:#fff4cf;border-color:#e5d59b}
+.tervox-cockpit .dispatch-planner .dispatch-calendar-order.cancelled{background:#fbe5e5;border-color:#e4baba}
+
+.material-catalog-dialog{width:min(600px,calc(100vw - 32px));max-height:90vh;padding:0;border:1px solid #b7cddd;border-radius:10px;overflow:auto;color:#17324d;background:#fff}
+.material-catalog-dialog::backdrop{background:#17324d70}
+.material-catalog-dialog header,.material-catalog-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid #d6e2eb}
+.material-catalog-dialog header h2{margin:0;font-size:19px}.material-catalog-dialog footer{justify-content:flex-end;border-bottom:0;border-top:1px solid #d6e2eb}
+.material-catalog-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:20px}.material-catalog-fields label{display:grid;gap:7px}.material-catalog-fields .wide{grid-column:1/-1}
+.material-catalog-fields .material-catalog-check{display:flex;align-items:center;gap:9px}.material-catalog-check input{width:16px;height:16px;min-height:16px;padding:0}
+.material-catalog-dialog [data-catalog-error]{margin:0;padding:0 20px 14px}.material-catalog-dialog input,.material-catalog-dialog select{max-width:100%;min-width:0}
+@media(max-width:520px){.material-catalog-fields{grid-template-columns:1fr}}

@@ -32,3 +32,20 @@
 .directory-users .directory-user-roles{min-width:190px;max-width:250px}
 .directory-user-roles>div{display:flex;flex-wrap:wrap;gap:5px}
 .directory-role-tag{display:inline-block;white-space:nowrap;padding:4px 8px;border:1px solid #cbdce9;border-radius:5px;background:#eef5fb;color:#214e75;font-size:11px;line-height:1.35}
+
+/* Searchable supplier material selection, sized for catalogs of 10–20+ entries. */
+.vendor-material-picker{min-width:0;margin-bottom:14px;font-size:12px}.vendor-material-label{display:block;margin-bottom:6px}
+.vendor-material-picker select[hidden]{display:none!important}.vendor-material-dropdown{position:relative;border:1px solid #bcd0df;border-radius:6px;background:white;min-width:0}
+.vendor-material-dropdown>summary{display:flex;justify-content:space-between;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:11px 12px;min-height:40px;box-sizing:border-box}
+.vendor-material-dropdown>summary::-webkit-details-marker{display:none}.vendor-material-dropdown>summary::after{content:'▾';font-size:14px}.vendor-material-dropdown[open]>summary::after{content:'▴'}
+.vendor-material-dropdown>summary:focus-visible{outline:2px solid #246ca7;outline-offset:2px;border-radius:5px}
+.vendor-material-panel{padding:10px;border-top:1px solid #d6e3ec}.vendor-material-panel>input{margin:0 0 8px;width:100%;box-sizing:border-box}
+.vendor-material-tools{display:flex;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap}.vendor-material-tools button{font-size:11px;padding:5px 7px}
+.vendor-material-options{max-height:224px;overflow:auto;overscroll-behavior:contain;border:1px solid #e0e8ef;border-radius:4px;padding:3px}
+.directory-grid .vendor-material-choice{display:flex;flex-direction:row;align-items:flex-start;gap:9px;margin:0;padding:8px;border-radius:4px;cursor:pointer;line-height:1.4}
+.vendor-material-choice:hover,.vendor-material-choice:has(input:checked){background:#edf5fc}.vendor-material-choice input[type=checkbox]{width:16px!important;height:16px!important;min-height:16px!important;margin:1px 0 0!important;padding:0!important;flex:none}
+.vendor-material-choice span{overflow-wrap:anywhere}.vendor-material-panel [data-material-result-count]{display:block;margin-top:8px;color:#52748b}
+.vendor-material-selected{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;min-width:0}.vendor-material-selected.expanded{max-height:140px;overflow:auto;overscroll-behavior:contain}
+.vendor-material-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;background:#edf5fc;border:1px solid #c6dce9;border-radius:5px;padding:4px 6px;color:#204968}
+.vendor-material-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.vendor-material-chip button{border:0;background:transparent;padding:0 3px;min-height:22px;font-size:16px;color:inherit;flex:none}
+.vendor-material-more{font-size:11px;padding:5px 7px}.vendor-material-help{display:block;margin-top:6px;color:#52748b;line-height:1.5}

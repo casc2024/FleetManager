@@ -29,18 +29,30 @@ public partial class DispatchWorkspaceRepository
         foreach(var key in new[]{"authUserId","username","driverId"})if(before?[key]!=null)data[key]=before[key]!.DeepClone();
         if(Number(data,"vendorId")!=null&&data["roles"]!.AsArray().All(r=>r!.ToString() is "Driver" or "Payroll Driver"))data["hideRates"]=true;
         var driverRole=data["roles"]!.AsArray().Any(r=>r!.ToString() is "Driver" or "Payroll Driver");
+        JsonObject? currentDriver=null;
+        var driverId=Number(before??new(),"driverId")??Number(data,"linkDriverId");
+        if(driverRole||driverId>0){
+            var drivers=(await ReadDriverContacts(cn,tx,ct)).OfType<JsonObject>().ToArray();
+            if(driverId!=null){
+                currentDriver=drivers.SingleOrDefault(d=>Id(d)==driverId);
+                if(currentDriver==null)return Resultado.Mal("The linked driver no longer exists. Refresh Users.");
+                if(DriverContactConflict(drivers,data,(long)driverId) is {} contactError)return Resultado.Mal(contactError);
+            }else{
+                var matches=drivers.Where(d=>DispatchModuleUser.SameContact(d,data,"email")||DispatchModuleUser.SameContact(d,data,"phone")).ToArray();
+                if(matches.Length>1)return Resultado.Mal("Email address and phone number match different driver records. Correct the existing drivers before linking this user.");
+                currentDriver=matches.SingleOrDefault();driverId=currentDriver==null?null:Id(currentDriver);
+            }
+            if(currentDriver!=null&&(Number(currentDriver,"directoryUserId") is {} owner&&owner!=id||rows.OfType<JsonObject>().Any(r=>Id(r)!=id&&!Flag(r,"deleted")&&Number(r,"driverId")==driverId)))return Resultado.Mal("This driver is already linked to another user. Edit that user instead of creating a duplicate.");
+            if(driverId!=null)data["linkDriverId"]=driverId;
+        }
         if(await PrepareDirectoryEquipment(cn,tx,data,before,ct) is {} equipmentError)return Resultado.Mal(equipmentError);
-        if(driverRole||Number(before??new(),"driverId")>0){
-            var driverId=Number(before??new(),"driverId")??Number(data,"linkDriverId");
-            var existing=await Rows(cn,tx,"SELECT jsonb_build_object('id',id_driver,'phone',phone,'profile',profile)::text FROM dispatch.driver WHERE (@p<>'' AND phone=@p) OR id_driver=@id ORDER BY id_driver FOR UPDATE",ct,("p",Text(data,"phone")),("id",driverId??0));
-            if(existing.Count>1)return Resultado.Mal("Phone is already assigned to another driver.");
-            var current=existing.OfType<JsonObject>().SingleOrDefault();
+        if(driverRole||driverId>0){
+            var current=currentDriver==null?null:new JsonObject{["id"]=Id(currentDriver),["phone"]=currentDriver["phone"]?.DeepClone(),["profile"]=currentDriver.DeepClone()};
             if(!driverRole&&Text(data,"phone")==""&&current!=null)data["phone"]=Text(current,"phone");
-            if(current!=null&&driverId==null&&rows.OfType<JsonObject>().Any(r=>Id(r)!=id&&Number(r,"driverId")==Id(current)))return Resultado.Mal("This driver is already linked to another user.");
-            if(driverId!=null&&current==null)return Resultado.Mal("The linked driver no longer exists. Refresh Users.");
             if(current!=null&&await ValidateFleetDriverChange(cn,tx,Id(current),current["profile"] as JsonObject??new(),data,driverRole,ct) is {} changeError)return Resultado.Mal(changeError);
             var profile=current?["profile"] is JsonObject old?(JsonObject)old.DeepClone():new JsonObject();
-            foreach(var key in new[]{"firstName","lastName","email","timeZone","truckId","trailerId","vendorId","vendorName","hideRates","notes","address","external","labels","compliance","status"})profile[key]=data[key]?.DeepClone();
+            foreach(var key in new[]{"firstName","lastName","email","phone","timeZone","truckId","trailerId","vendorId","vendorName","hideRates","notes","address","external","accountingId","labels","compliance","status"})profile[key]=data[key]?.DeepClone();
+            foreach(var key in new[]{"id","active","name"})profile.Remove(key);
             profile["directoryUserId"]=id;profile["revision"]=Id(profile,"revision")+1;
             var active=driverRole&&Text(data,"status")=="Active";
             var sql=current==null?"INSERT INTO dispatch.driver(name,phone,is_active,profile) VALUES(@n,@p,@a,@profile::jsonb) RETURNING id_driver":"UPDATE dispatch.driver SET name=@n,phone=@p,is_active=@a,profile=@profile::jsonb WHERE id_driver=@id RETURNING id_driver";

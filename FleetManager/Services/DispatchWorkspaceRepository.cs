@@ -132,6 +132,7 @@ public partial class DispatchWorkspaceRepository
         if(DispatchOrderForm.Prepare(project,before,req.Data,patch,(int)(Number(configuration,"exitDelay")??defaultGeofenceDelay)) is {} formError)return Resultado.Mal(formError);
         if(before==null&&!patch.ContainsKey("status"))patch["status"]="Assigned";
         patch["requestor"]=before?["requestor"]?.DeepClone()??JsonValue.Create(requestorName??user);var after=Merge("order",before??selected.Defaults,patch);if(await ValidateMaterialVendor(cn,tx,after,before,ct) is {} supplierError)return Resultado.Mal(supplierError);await ApplyConfiguredFences(cn,tx,before,after,configuration,ct);if(Validate("order",after) is {} error)return Resultado.Mal(error);
+        if(req.Data.ContainsKey("orderMaterials")&&await ValidateOrderMaterialCatalog(cn,tx,before,after,ct) is {} materialError)return Resultado.Mal(materialError);
         TruckPlan? plan=null;var adjustLoadTargets=false;
         if(after.ContainsKey("truckCount")){
             var calculated=DispatchTruckPlan.Calculate(after);if(calculated.Error!=null)return Resultado.Mal(calculated.Error);plan=calculated.Plan;
@@ -181,11 +182,16 @@ public partial class DispatchWorkspaceRepository
         if(before!=null&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(before)))>0)&&req.Data.Any(p=>new[]{"customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","material","pickup","delivery"}.Contains(p.Key)&&!JsonNode.DeepEquals(before[p.Key],p.Value)))return Resultado.Mal("Executed job rates and sites are historical. Create a new job or use a reviewed correction.");
         if(req.Data.ContainsKey("plannedLoads")||req.Data.ContainsKey("requestedLoads"))return Resultado.Mal("Planned loads are calculated by the server. Edit Quantity per Truck or authorize an additional load.");
         if(req.Data.ContainsKey("requestedQuantity")&&Text(after,"orderUnit")!=""){
-            if(before!=null&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(before)))>0)&&!JsonNode.DeepEquals(before["requestedQuantity"],after["requestedQuantity"]))return Resultado.Mal("Executed quantities cannot be overwritten.");
+            if(before!=null&&Text(after,"orderUnit")!="load"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",Id(before)))>0)&&Number(before,"requestedQuantity")!=Number(after,"requestedQuantity"))return Resultado.Mal("Executed physical quantities cannot be overwritten.");
             var calculation=DispatchTruckPlan.Calculate(new(){["truckCount"]=1,["quantityPerTruck"]=after["requestedQuantity"]?.DeepClone(),["truckCapacity"]=after["truckCapacity"]?.DeepClone(),["orderUnit"]=Text(after,"orderUnit"),["capacityUnit"]=Text(after,"capacityUnit")});
-            if(calculation.Error!=null)return Resultado.Mal(calculation.Error);after["plannedLoads"]=calculation.Plan!.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
+            if(calculation.Error!=null)return Resultado.Mal(calculation.Error);
+            if(before!=null&&Number(before,"requestedQuantity")!=Number(after,"requestedQuantity")){
+                var occupied=await Scalar(cn,tx,"SELECT GREATEST(count(*),COALESCE(max(load_no),0)) FROM dispatch.ticket WHERE id_job=@j AND status<>'Voided'",ct,("j",Id(before)));
+                if(calculation.Plan!.LoadsPerTruck<occupied)return Resultado.Mal("The load target cannot be below the number or sequence of existing active tickets.");
+            }
+            after["plannedLoads"]=calculation.Plan!.LoadsPerTruck;after["requestedLoads"]=calculation.Plan.LoadsPerTruck;
         }
-        if(before!=null&&DispatchTruckPlan.Released(before)&&Text(before,"startAt")==""&&new[]{"scheduledStart","requestedQuantity","running","material","pickup","delivery","customerRate","vendorRate","driverRate","truck","trailer"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["status"]="Assigned";after["releasedAt"]=null;after["releasedBy"]=null;}
+        if(before!=null&&Text(before,"status") is not ("Completed" or "Cancelled" or "Ended" or "Declined")&&DispatchTruckPlan.Released(before)&&Text(before,"startAt")==""&&new[]{"scheduledStart","requestedQuantity","running","material","pickup","delivery","customerRate","vendorRate","driverRate","truck","trailer"}.Any(k=>!JsonNode.DeepEquals(before[k],after[k]))){after["status"]="Assigned";after["releasedAt"]=null;after["releasedBy"]=null;}
         if(await ApplyDriverDirectoryDefaults(cn,tx,after,req.Data,before,ct) is {} directoryError)return Resultado.Mal(directoryError);
         if(Validate("job",after) is {} error)return Resultado.Mal(error);
         if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");

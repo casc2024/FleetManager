@@ -9,12 +9,19 @@ public static class DispatchModuleUser
 {
     public static readonly string[] Roles=["Company Admin","Biller","Dispatcher","Foreman","Driver","Payroll Driver","Reporting"];
     public static readonly string[] Zones=["America/Chicago","America/New_York","America/Denver","America/Los_Angeles"];
+    public static string ContactKey(JsonObject row,string key){
+        var value=Text(row,key);
+        if(key=="email")return DispatchContactText.Email(value).ToLowerInvariant();
+        var digits=Regex.Replace(value,@"\D","");
+        return digits.Length==11&&digits[0]=='1'?digits[1..]:digits;
+    }
+    public static bool SameContact(JsonObject left,JsonObject right,string key){var value=ContactKey(left,key);return value!=""&&value==ContactKey(right,key);}
     public static string? ContactConflict(IEnumerable<JsonObject> users,JsonObject data,long? ownId)
     {
         var others=users.Where(u=>!Flag(u,"deleted")&&(ownId==null||Number(u,"id")!=ownId)).ToArray();
         foreach(var key in new[]{"email","phone"}){
             var value=Text(data,key);if(value=="")continue;
-            var match=others.FirstOrDefault(u=>Text(u,key).Equals(value,key=="email"?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal));
+            var match=others.FirstOrDefault(u=>SameContact(u,data,key));
             if(match==null)continue;
             var name=(Text(match,"firstName")+" "+Text(match,"lastName")).Trim();
             var status=Text(match,"status")=="Inactive"?"inactive":"active";
