@@ -7,6 +7,7 @@ public partial class DispatchWorkspaceRepository
 {
     static async Task<string?> UpdateJobLoadTarget(NpgsqlConnection cn,NpgsqlTransaction tx,JsonObject job,int loads,string actor,string? ip,CancellationToken ct)
     {
+        if(Number(job,"assignedCompanyId")>0)return CompanyAssignedError;
         if(loads is <1 or >10000)return "Loads must be a whole number from 1 to 10,000.";
         if(Text(job,"status") is "Completed" or "Cancelled" or "Ended" or "Declined")return "Completed or closed jobs cannot have their load target changed.";
         if(Text(job,"orderUnit") is not ("" or "load"))return "Edit the physical quantity and capacity for jobs planned in other units.";

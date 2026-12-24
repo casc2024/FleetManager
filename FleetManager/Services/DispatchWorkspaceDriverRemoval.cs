@@ -4,11 +4,20 @@ using static FleetManager.Models.DispatchWorkspaceRules;
 namespace FleetManager.Services;
 public partial class DispatchWorkspaceRepository
 {
-    public async Task<Resultado> RemoveFleetDriver(long driver,int revision,string actor,string? ip,CancellationToken ct){
+    public async Task<Resultado> RemoveFleetDriver(long driver,int revision,string actor,string? ip,CancellationToken ct,bool cancelOpenJobs=false,WorkspaceJobTarget[]? expectedJobs=null){
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=(await ReadDriverContacts(cn,tx,ct)).OfType<JsonObject>().SingleOrDefault(d=>Id(d)==driver);
         if(before==null||Id(before,"revision")!=revision)return Resultado.Mal("Driver changed. Refresh Drivers before deleting.");
-        if(await HasActiveFleetJobs(cn,tx,driver,ct))return Resultado.Mal("This driver has open dispatch jobs. Complete, cancel or reassign those jobs before deleting the driver.");
+        var openJobs=(await Rows(cn,tx,JobSelect+" WHERE j.id_driver=@driver AND j.data->>'status' NOT IN ('Completed','Cancelled','Declined','Ended') AND o.status NOT IN ('Completed','Cancelled') ORDER BY j.id_job FOR UPDATE OF j",ct,("driver",driver))).OfType<JsonObject>().ToArray();
+        if(openJobs.Length>0&&!cancelOpenJobs)return Resultado.Mal("This driver has open dispatch jobs. Review and confirm cancellation of the listed jobs before deleting the driver.");
+        if(cancelOpenJobs&&(expectedJobs==null||expectedJobs.Any(j=>j==null)||expectedJobs.Select(j=>j.Id).Distinct().Count()!=expectedJobs.Length||expectedJobs.Length!=openJobs.Length||openJobs.Any(j=>!expectedJobs.Any(e=>e.Id==Id(j)&&e.Revision==Id(j,"revision")))))return Resultado.Mal("The driver's jobs changed. Refresh Drivers and review the current assignments before deleting. No changes were saved.");
+        foreach(var job in openJobs){
+            var after=Merge("job",job,new(){["status"]="Cancelled",["transitionReason"]="Open assignment cancelled when deleting the driver.",["workApproved"]=false,["payableApproved"]=false,["receivableApproved"]=false});
+            await Execute(cn,tx,"UPDATE dispatch.job SET data=@data::jsonb,is_legacy=false,token=@token,revision=revision+1,updated_at=clock_timestamp(),updated_by=@actor WHERE id_job=@id",ct,("data",after.ToJsonString()),("token",Secret()),("actor",actor),("id",Id(job)));
+            await Audit(cn,tx,"job",Id(job),job,after,actor,ip,ct,order:Id(job,"orderId"),job:Id(job));
+        }
+        foreach(var orderId in openJobs.Select(j=>Id(j,"orderId")).Distinct())await RecalculatePlannedTotals(cn,tx,orderId,actor,ct);
+
         var profile=(JsonObject)before.DeepClone();foreach(var key in new[]{"id","name","active"})profile.Remove(key);profile["status"]="Inactive";profile["revision"]=revision+1;
         await Execute(cn,tx,"UPDATE dispatch.driver SET is_active=false,profile=@profile::jsonb WHERE id_driver=@id",ct,("profile",profile.ToJsonString()),("id",driver));
         await SyncDriverEquipment(cn,tx,driver,profile,false,actor,ct);

@@ -21,7 +21,7 @@ public static class DispatchEquipment
         if(Text(data,"ownership") is not ("Internal" or "External"))return(data,"Select Internal or External ownership.");
         if(Text(data,"status") is not ("Active" or "Inactive" or "Down"))return(data,"Select Active or Inactive status.");
         if(Text(data,"external")!=""&&!Regex.IsMatch(Text(data,"external"),@"^[\p{L}\p{N} ._:/#-]+$"))return(data,"Enter a valid external ID.");
-        var capacity=Number(input,"capacity");if(input["capacity"]!=null&&(capacity==null||capacity<=0||capacity>100000))return(data,"Capacity must be greater than zero and at most 100000.");data["capacity"]=capacity;
+        var capacity=Number(input,"capacity");if(input["capacity"]!=null&&(capacity==null||capacity<=0||capacity>100000||capacity!=decimal.Truncate(capacity.Value)))return(data,"Capacity must be a whole number between 1 and 100000.");data["capacity"]=capacity;
         data["capacityUnit"]=Text(input,"capacityUnit")==""?"ton":Text(input,"capacityUnit");if(Text(data,"capacityUnit") is not ("ton" or "yard" or "load" or "lb"))return(data,"Select a valid capacity unit.");
         var vendor=Number(input,"vendorId");if(input["vendorId"]!=null&&(vendor==null||vendor<=0||vendor>long.MaxValue||vendor!=decimal.Truncate(vendor.Value)))return(data,"Select a valid Dispatch vendor account.");data["vendorId"]=vendor;return(data,null);
     }

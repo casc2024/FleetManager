@@ -54,7 +54,9 @@ public partial class DispatchWorkspaceRepository
         var materials=await ReadMaterials(cn,tx,ct);
         var configuration=await ReadConfiguration(cn,tx,ct);var accounts=await ReadAccounts(cn,tx,ct);var equipment=await ReadEquipment(cn,tx,ct);
         await tx.CommitAsync(ct);
-        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations,["materials"]=materials,["configuration"]=configuration,["accounts"]=accounts,["equipment"]=equipment};
+        await DecorateCompanyAssignments(orders,jobs,ct);
+        var dispatchCompanies=await DispatchCompanies(ct);
+        return new(){["projects"]=projects,["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=drivers,["locations"]=locations,["materials"]=materials,["configuration"]=configuration,["accounts"]=accounts,["equipment"]=equipment,["dispatchCompanies"]=dispatchCompanies};
     }
     public static void Decorate(JsonArray projects,JsonArray orders,JsonArray jobs,JsonArray tickets)
     {
@@ -112,6 +114,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=req.Id is >0?(await Rows(cn,tx,OrderSelect+" WHERE o.id_order=@id FOR UPDATE",ct,("id",req.Id))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Order changed. Refresh before saving.");
+        if(before!=null&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND data ? 'assignedCompanyId'",ct,("o",req.Id))>0)return Resultado.Mal("Recall company assignments before changing the source order.");
         var projectId=Number(req.Data,"projectId")??(before==null?0:Number(before,"projectId")??0);
         var project=(await Rows(cn,tx,ProjectSelect+" WHERE p.id_project=@p",ct,("p",(long)projectId))).OfType<JsonObject>().FirstOrDefault();
         if(project==null)return Resultado.Mal("Select an existing project.");
@@ -172,6 +175,7 @@ public partial class DispatchWorkspaceRepository
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Job changed. Refresh before saving.");
         if(req.Data.Any(p=>new[]{"releasedAt","releasedBy","releaseVersion"}.Contains(p.Key)))return Resultado.Mal("Release metadata is server controlled. Use SEND.");
         if(before==null)before=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@o AND j.id_driver IS NULL AND j.data->>'status'='Unassigned' ORDER BY j.id_job LIMIT 1 FOR UPDATE OF j",ct,("o",orderId))).OfType<JsonObject>().FirstOrDefault();
+        if(before!=null&&Number(before,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
         if(before!=null&&Number(before,"driverId")!=null&&Number(req.Data,"driverId")!=null&&Number(req.Data,"driverId")!=Number(before,"driverId"))return Resultado.Mal("Driver cannot be replaced on a recorded job. Cancel it and assign another driver.");
         if(before==null&&Text(order,"status")=="Cancelled")return Resultado.Mal("Cannot assign a cancelled order.");
         if(before==null&&order.ContainsKey("truckCount"))return Resultado.Mal("All planned rooms are assigned. Use + Job or Edit Trucks Count first.");

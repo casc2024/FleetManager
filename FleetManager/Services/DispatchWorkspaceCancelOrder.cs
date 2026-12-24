@@ -12,6 +12,7 @@ public partial class DispatchWorkspaceRepository
         if(Text(before,"status") is "Completed" or "Ended")return Resultado.Mal("Completed orders cannot be cancelled.");
         if(Text(before,"status")=="Cancelled")return Resultado.Bien("This order is already cancelled.");
         var jobs=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@id FOR UPDATE OF j",ct,("id",id))).OfType<JsonObject>().ToArray();
+        if(jobs.Any(j=>Number(j,"assignedCompanyId")>0))return Resultado.Mal("Recall company assignments before cancelling the source order.");
         foreach(var job in jobs.Where(j=>Text(j,"status") is not ("Completed" or "Ended" or "Declined" or "Cancelled"))){
             var after=Merge("job",job,new(){["status"]="Cancelled",["workApproved"]=false,["payableApproved"]=false,["receivableApproved"]=false});
             await Execute(cn,tx,"UPDATE dispatch.job SET data=@data::jsonb,is_legacy=false,token=@token,revision=revision+1,updated_at=clock_timestamp(),updated_by=@user WHERE id_job=@id",ct,("data",after.ToJsonString()),("token",Guid.NewGuid().ToString("N")),("user",user),("id",Id(job)));

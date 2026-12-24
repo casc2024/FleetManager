@@ -23,7 +23,7 @@
 
 .approval-issue-filters{display:flex;gap:5px;flex-wrap:wrap;align-self:flex-end}.approval-issue-filters button[aria-pressed="true"]{background:#235b88;color:white}.toolbar:has(.approval-issue-filters) .date-input{min-width:225px}
 
-.dispatch-driver-dragging [data-board-driver]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
+[data-board-company][draggable="true"]{cursor:grab}.dispatch-driver-dragging [data-board-driver],.dispatch-driver-dragging [data-board-company]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
 
 .tervox-cockpit [data-job-row] .job-billing-difference{display:inline-block;white-space:nowrap;font-weight:700}
 .tervox-cockpit [data-job-row] .job-billing-difference.positive{color:#1565c0}

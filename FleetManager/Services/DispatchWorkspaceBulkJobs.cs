@@ -19,6 +19,7 @@ public partial class DispatchWorkspaceRepository
         foreach(var target in req.Jobs){
             var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",target.Id))).OfType<JsonObject>().FirstOrDefault();
             if(before==null||Id(before,"revision")!=target.Revision)return Resultado.Mal("A selected job changed. Refresh and select the jobs again. No changes were saved.");
+            if(Number(before,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
             if(req.Action=="unassign"&&Text(before,"orderStatus") is ("Completed" or "Cancelled")||req.Action=="edit"&&Text(before,"orderStatus")=="Cancelled")return Resultado.Mal("Closed orders cannot be changed by a bulk action.");
             if(req.Action=="cancel"&&Text(before,"status")=="Cancelled")continue;
             if(req.Action=="unassign"){

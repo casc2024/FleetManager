@@ -37,7 +37,12 @@ public sealed class DispatchDirectorySecurity(RequestDelegate next)
         await using var profileCmd=new NpgsqlCommand("SELECT detail::jsonb->'after' FROM dispatch.change_log WHERE company_id=@c AND entity='workspace_module_user' AND detail::jsonb->'after'->>'authUserId'=@id ORDER BY id DESC LIMIT 1",cn);profileCmd.Parameters.AddWithValue("c",company);profileCmd.Parameters.AddWithValue("id",actor.IdUser.ToString());
         var profileRaw=await profileCmd.ExecuteScalarAsync();var profile=profileRaw==null?null:JsonNode.Parse(profileRaw.ToString()!)?.AsObject();
         if(profile!=null)identity.AddClaim(new("dispatch_directory_managed","true"));
-        if(legacyFleet&&(company!=1||profile!=null&&(!globalAdmin||DispatchWorkspaceRules.Flag(profile,"hideRates")))){context.Response.StatusCode=403;await context.Response.WriteAsJsonAsync(new{mensaje="Use the company-scoped Dispatch equipment directory."});return;}
+        if(legacyFleet&&(company!=1||profile!=null&&(!globalAdmin||DispatchWorkspaceRules.Flag(profile,"hideRates")))){
+            if(path=="/"&&(HttpMethods.IsGet(context.Request.Method)||HttpMethods.IsHead(context.Request.Method))){
+                context.Response.Redirect(globalAdmin||(bool)account["dispatch"]!?"/dispatch":"/driver");return;
+            }
+            context.Response.StatusCode=403;await context.Response.WriteAsJsonAsync(new{mensaje="Use the company-scoped Dispatch equipment directory."});return;
+        }
         var roles=(profile?["roles"] as JsonArray)?.Select(r=>r!.ToString()).ToArray()??Array.Empty<string>();
         if(profile!=null&&(DispatchWorkspaceRules.Flag(profile,"deleted")||DispatchWorkspaceRules.Text(profile,"status")=="Inactive")&&dispatch){context.Response.StatusCode=403;return;}
         foreach(var stale in identity.FindAll("dispatch_admin").Concat(identity.FindAll("dispatch_hide_rates")).ToArray())identity.RemoveClaim(stale);

@@ -6,7 +6,7 @@ namespace FleetManager.Models;
 public static class DispatchJobEquipment
 {
     public static readonly string[] Types = DispatchTruckPlan.TruckTypes.Concat(DispatchEquipment.Groups).Distinct().ToArray();
-    public static bool Editable(JsonObject job, bool hasTickets) => !hasTickets && !Flag(job,"workApproved") && !Flag(job,"payableApproved") && !Flag(job,"receivableApproved") && Text(job,"startAt")=="" && Text(job,"endAt")=="" &&
+    public static bool Editable(JsonObject job, bool hasTickets) => Number(job,"assignedCompanyId") is not >0 && !hasTickets && !Flag(job,"workApproved") && !Flag(job,"payableApproved") && !Flag(job,"receivableApproved") && Text(job,"startAt")=="" && Text(job,"endAt")=="" &&
         Text(job,"status") is "Unassigned" or "Assigned" or "Sent" or "Accepted" or "Declined";
 
     public static bool MatchesType(JsonObject item,string type)

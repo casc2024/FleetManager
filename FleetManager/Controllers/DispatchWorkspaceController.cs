@@ -25,6 +25,13 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
         catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
     }
+    [HttpGet("dispatch-companies")] public Task<IActionResult> DispatchCompanies(CancellationToken ct)=>Run(async()=>await repo.DispatchCompanies(ct));
+    [HttpPost("job/{id:long}/assign-company")] public Task<IActionResult> AssignCompany(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>{
+        var company=DispatchWorkspaceRules.Number(req.Data,"companyId");
+        if(req.Data.Count!=1||company is not >0||company>long.MaxValue||company!=decimal.Truncate(company.Value))return Resultado.Mal("Select a valid company.");
+        return await repo.AssignCompanyJob(id,(long)company.Value,req.Revision,U(),HttpContext.Ip(),ct);
+    });
+    [HttpPost("job/{id:long}/recall-company")] public Task<IActionResult> RecallCompany(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.RecallCompanyJob(id,req.Revision,U(),HttpContext.Ip(),ct));
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
     [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct));
     [HttpPost("order/{id:long}/cancel")] public Task<IActionResult> CancelOrder(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.CancelOrder(id,req.Revision,U(),HttpContext.Ip(),ct));
@@ -118,9 +125,9 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
             return Resultado.Bien("User and individual sign-in account saved.",details);
         });
     }
-    [HttpPost("fleet-drivers/{id:long}/delete")]public Task<IActionResult> RemoveFleetDriver(long id,[FromBody]WorkspaceCommand request,CancellationToken ct){
+    [HttpPost("fleet-drivers/{id:long}/delete")]public Task<IActionResult> RemoveFleetDriver(long id,[FromBody]WorkspaceDriverRemoval request,CancellationToken ct){
         if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can delete drivers."}));
-        return Run(async()=>await repo.RemoveFleetDriver(id,request.Revision,U(),HttpContext.Ip(),ct));
+        return Run(async()=>await repo.RemoveFleetDriver(id,request.Revision,U(),HttpContext.Ip(),ct,request.CancelOpenJobs,request.Jobs));
     }
     [HttpGet("fleet-drivers")] public Task<IActionResult> FleetDrivers(CancellationToken ct)=>Run(async()=>await repo.FleetDrivers(ct));
     [HttpPost("fleet-drivers")] public Task<IActionResult> SaveFleetDriver([FromBody]WorkspaceCommand req,CancellationToken ct){

@@ -12,6 +12,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",id))).OfType<JsonObject>().FirstOrDefault();
         if(before==null||Id(before,"revision")!=req.Revision)return Resultado.Mal("Job changed. Refresh before changing status.");
+        if(Number(before,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
         var current=Text(before,"status");if(current=="Cancelled"&&next=="Cancelled")return Resultado.Bien("Job is already cancelled.");
         var allowed=next switch{
             "Accepted" or "Declined"=>current=="Sent",
@@ -34,6 +35,7 @@ public partial class DispatchWorkspaceRepository
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var job=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",id))).OfType<JsonObject>().FirstOrDefault();
         if(job==null||Id(job,"revision")!=req.Revision)return Resultado.Mal("Job changed. Refresh before authorizing a load.");
+        if(Number(job,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
         if(Text(job,"status") is "Completed" or "Cancelled"||Text(job,"orderStatus") is "Completed" or "Cancelled")return Resultado.Mal("Closed work cannot receive extra planned loads.");
         var count=(int)(Number(job,"plannedLoads")??0);if(count>=10000)return Resultado.Mal("Maximum 10,000 planned loads per job.");
         var after=Merge("job",job,new(){["plannedLoads"]=count+1,["requestedLoads"]=count+1});
