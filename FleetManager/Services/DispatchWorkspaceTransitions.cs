@@ -13,6 +13,7 @@ public partial class DispatchWorkspaceRepository
         var before=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",id))).OfType<JsonObject>().FirstOrDefault();
         if(before==null||Id(before,"revision")!=req.Revision)return Resultado.Mal("Job changed. Refresh before changing status.");
         if(Number(before,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
+        if(tenant?.VendorId is {} fleet&&(Number(before,"vendorId")!=fleet||next!="Unassigned"))return Resultado.Mal("Only your own fleet driver assignment can be changed here.");
         var current=Text(before,"status");if(current=="Cancelled"&&next=="Cancelled")return Resultado.Bien("Job is already cancelled.");
         var allowed=next switch{
             "Accepted" or "Declined"=>current=="Sent",
@@ -24,7 +25,8 @@ public partial class DispatchWorkspaceRepository
         if(next=="Unassigned"&&(Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",id))>0))return Resultado.Mal("Started or ticketed jobs require an audited correction, not ordinary unassignment.");
         var patch=new JsonObject{["status"]=next,["transitionReason"]=reason};
         if(next=="Cancelled"){patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;}
-        if(next=="Unassigned"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["truck"]="";patch["trailer"]="";patch["releasedAt"]=null;patch["releasedBy"]=null;}
+        if(next=="Unassigned"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["vendor"]="";patch["truck"]="";patch["trailer"]="";patch["releasedAt"]=null;patch["releasedBy"]=null;}
+        if(next=="Unassigned"&&tenant?.VendorId is {} ownFleet){patch["vendorId"]=ownFleet;patch["vendor"]=Text(before,"vendor");}
         if(next=="Completed")patch["endAt"]=DateTimeOffset.UtcNow.ToString("O");
         var after=Merge("job",before,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,id_driver=CASE WHEN @clear THEN NULL ELSE id_driver END,is_legacy=false,token=CASE WHEN @revoke THEN @token ELSE token END,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("clear",next=="Unassigned"),("revoke",next is "Unassigned" or "Cancelled"),("token",Guid.NewGuid().ToString("N")),("u",user),("j",id));

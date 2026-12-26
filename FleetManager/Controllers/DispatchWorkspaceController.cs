@@ -32,6 +32,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         return await repo.AssignCompanyJob(id,(long)company.Value,req.Revision,U(),HttpContext.Ip(),ct);
     });
     [HttpPost("job/{id:long}/recall-company")] public Task<IActionResult> RecallCompany(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.RecallCompanyJob(id,req.Revision,U(),HttpContext.Ip(),ct));
+    [HttpPost("order/{id:long}/vendor-planning")] public Task<IActionResult> VendorPlanning(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.VendorPlanning(id,req,U(),HttpContext.Ip(),ct));
     [HttpGet("state")] public Task<IActionResult> State(CancellationToken ct)=>Run(async()=>await repo.State(ct));
     [HttpPost("job/{orderId:long}/assign")] public Task<IActionResult> AssignDriver(long orderId,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.SaveJob(orderId,req,U(),HttpContext.Ip(),ct));
     [HttpPost("order/{id:long}/cancel")] public Task<IActionResult> CancelOrder(long id,[FromBody]WorkspaceCommand req,CancellationToken ct)=>Run(async()=>await repo.CancelOrder(id,req.Revision,U(),HttpContext.Ip(),ct));
@@ -74,7 +75,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     }
     [HttpPost("equipment")]public Task<IActionResult> SaveEquipment([FromBody]WorkspaceCommand request,CancellationToken ct)
     {
-        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch equipment."}));
+        if(!User.CanManageDispatch()&&User.VendorFleetId()==null)return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage Dispatch equipment."}));
         return Run(async()=>await repo.SaveEquipment(request,U(),HttpContext.Ip(),ct));
     }
     [HttpPost("materials")]public Task<IActionResult> SaveMaterial([FromBody]WorkspaceCommand request,CancellationToken ct)
@@ -131,7 +132,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
     }
     [HttpGet("fleet-drivers")] public Task<IActionResult> FleetDrivers(CancellationToken ct)=>Run(async()=>await repo.FleetDrivers(ct));
     [HttpPost("fleet-drivers")] public Task<IActionResult> SaveFleetDriver([FromBody]WorkspaceCommand req,CancellationToken ct){
-        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403));
+        if(!User.CanManageDispatch()&&User.VendorFleetId()==null)return Task.FromResult<IActionResult>(StatusCode(403));
         return Run(async()=>{
             var result=await repo.SaveFleetDriver(req,U(),HttpContext.Ip(),ct);if(!result.Ok)return result;
             var id=System.Text.Json.JsonSerializer.SerializeToNode(result.Datos)!["id"]!.GetValue<long>();var failures=new List<string>();

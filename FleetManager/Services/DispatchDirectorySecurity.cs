@@ -5,7 +5,8 @@ using Npgsql;
 namespace FleetManager.Services;
 public static class DispatchPermissions
 {
-    public static bool CanManageDispatch(this ClaimsPrincipal user)=>user.IsInRole(IdentidadApp.RolAdmin)||user.HasClaim("dispatch_admin","true");
+    public static long? VendorFleetId(this ClaimsPrincipal user)=>long.TryParse(user.FindFirst("dispatch_vendor_id")?.Value,out var id)&&id>0?id:null;
+    public static bool CanManageDispatch(this ClaimsPrincipal user)=>user.VendorFleetId()==null&&(user.IsInRole(IdentidadApp.RolAdmin)||user.HasClaim("dispatch_admin","true"));
     static readonly string[] Money=["rate","rates","price","freight","payable","receivable","margin","driverPay","amount","customerRate","vendorRate","driverRate","materialBuyPrice","materialSellPrice","transPerTon","transPerTrip","materialPerTon","approvedFreight","fuelPct","minimum","increment"];
     public static bool IsRateField(string key)=>key is not ("hideRates" or "allowCustomerRateEdit")&&(Money.Contains(key,StringComparer.OrdinalIgnoreCase)||System.Text.RegularExpressions.Regex.IsMatch(key,"rate|price|amount|freight|payable|receivable|margin|fuel",System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     public static bool ContainsCustomerRates(JsonNode? node)=>node is JsonObject obj?obj.Any(p=>p.Key.StartsWith("customerRate",StringComparison.OrdinalIgnoreCase)||p.Key is "materialSellPrice" or "sellPrice"||ContainsCustomerRates(p.Value)):node is JsonArray rows&&rows.Any(ContainsCustomerRates);
@@ -19,7 +20,7 @@ public sealed class DispatchDirectorySecurity(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context,IConfiguration cfg){
         if(context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>()!=null){await next(context);return;}
         var legacyFleet=context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ControllerName=="Flota";
-        var path=context.Request.Path.Value??"";var dispatch=path.StartsWith("/api/dispatch",StringComparison.OrdinalIgnoreCase)||path.Equals("/dispatch",StringComparison.OrdinalIgnoreCase);
+        var path=context.Request.Path.Value??"";var dispatch=path.StartsWith("/api/dispatch",StringComparison.OrdinalIgnoreCase)||path.Equals("/dispatch",StringComparison.OrdinalIgnoreCase)||path.StartsWith("/dispatch/",StringComparison.OrdinalIgnoreCase);
         if(!dispatch&&!legacyFleet&&path!="/api/auth/me"||context.User.Identity?.IsAuthenticated!=true){await next(context);return;}
         if(context.User.Usuario() is not {} actor){context.Response.StatusCode=401;return;}
         await using var cn=new NpgsqlConnection(FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg));await cn.OpenAsync(context.RequestAborted);
@@ -37,6 +38,9 @@ public sealed class DispatchDirectorySecurity(RequestDelegate next)
         await using var profileCmd=new NpgsqlCommand("SELECT detail::jsonb->'after' FROM dispatch.change_log WHERE company_id=@c AND entity='workspace_module_user' AND detail::jsonb->'after'->>'authUserId'=@id ORDER BY id DESC LIMIT 1",cn);profileCmd.Parameters.AddWithValue("c",company);profileCmd.Parameters.AddWithValue("id",actor.IdUser.ToString());
         var profileRaw=await profileCmd.ExecuteScalarAsync();var profile=profileRaw==null?null:JsonNode.Parse(profileRaw.ToString()!)?.AsObject();
         if(profile!=null)identity.AddClaim(new("dispatch_directory_managed","true"));
+        foreach(var stale in identity.FindAll("dispatch_vendor_id").Concat(identity.FindAll("dispatch_vendor_name")).ToArray())identity.RemoveClaim(stale);
+        if(!globalAdmin&&profile!=null&&DispatchWorkspaceRules.Number(profile,"vendorId") is >0){await DispatchVendorPortalAccess.Handle(context,next,cn,profile,account,company,context.RequestAborted);return;}
+
         if(legacyFleet&&(company!=1||profile!=null&&(!globalAdmin||DispatchWorkspaceRules.Flag(profile,"hideRates")))){
             if(path=="/"&&(HttpMethods.IsGet(context.Request.Method)||HttpMethods.IsHead(context.Request.Method))){
                 context.Response.Redirect(globalAdmin||(bool)account["dispatch"]!?"/dispatch":"/driver");return;

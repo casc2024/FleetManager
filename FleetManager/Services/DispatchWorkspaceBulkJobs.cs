@@ -11,9 +11,11 @@ public partial class DispatchWorkspaceRepository
         if(req.Jobs==null||req.Jobs.Length is <1 or >100||req.Jobs.Any(j=>j==null||j.Id<=0)||req.Jobs.Select(j=>j.Id).Distinct().Count()!=req.Jobs.Length||req.Action is not ("cancel" or "unassign" or "edit"))return Resultado.Mal("Select 1–100 distinct jobs and a valid action.");
         if(req.Action=="edit"&&(req.Data==null||req.Data.Count==0||req.Data.Any(p=>!new[]{"customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendor","truck","trailer","scheduledStart","requestedQuantity","running","material","driverNotes","pickup","delivery","equipmentType"}.Contains(p.Key))))return Resultado.Mal("Select the rates or equipment fields to change.");
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
+        JsonObject? selectedVendor=null;
         if(req.Action=="edit"&&Text(req.Data!,"vendor")!=""){
             var accounts=await ReadAccounts(cn,tx,ct);
-            if(!accounts.OfType<JsonObject>().Any(a=>!Flag(a,"deleted")&&DispatchAccount.IsFleet(a)&&Text(a,"name")==Text(req.Data!,"vendor")))return Resultado.Mal("Select an existing Vendor account from Settings / Accounts.");
+            selectedVendor=accounts.OfType<JsonObject>().SingleOrDefault(a=>!Flag(a,"deleted")&&Text(a,"status")=="Active"&&DispatchAccount.IsFleet(a)&&Text(a,"name")==Text(req.Data!,"vendor"));
+            if(selectedVendor==null)return Resultado.Mal("Select an active Vendors Fleet account from Settings / Vendors Fleet.");
         }
         var changes=new List<(JsonObject Before,JsonObject After)>();
         foreach(var target in req.Jobs){
@@ -27,10 +29,11 @@ public partial class DispatchWorkspaceRepository
             }
             var keepExecutionState=req.Action=="edit"&&(Text(before,"status") is "Completed" or "Cancelled" or "Ended" or "Declined"||Text(before,"startAt")!=""||await Scalar(cn,tx,"SELECT count(*) FROM dispatch.ticket WHERE id_job=@j",ct,("j",target.Id))>0);
             var patch=req.Action=="edit"?(JsonObject)req.Data!.DeepClone():new JsonObject{["status"]=req.Action=="unassign"?"Unassigned":"Cancelled"};
-            if(req.Action=="unassign"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["truck"]="";patch["trailer"]="";}
+            if(req.Action=="unassign"){patch["driverId"]=null;patch["truckId"]=null;patch["trailerId"]=null;patch["vendorId"]=null;patch["vendor"]="";patch["truck"]="";patch["trailer"]="";}
             if(req.Action=="unassign"||req.Action=="edit"&&!keepExecutionState&&DispatchTruckPlan.Released(before)){patch["releasedAt"]=null;patch["releasedBy"]=null;if(req.Action=="edit")patch["status"]="Assigned";}
             patch["workApproved"]=false;patch["payableApproved"]=false;patch["receivableApproved"]=false;
             var after=Merge("job",before,patch);
+            if(req.Action=="edit"&&req.Data!.ContainsKey("vendor"))after["vendorId"]=selectedVendor==null?null:JsonValue.Create(Id(selectedVendor));
             if(req.Action=="edit"&&req.Data!.ContainsKey("requestedQuantity")&&Text(after,"orderUnit")!=""){
                 var calculation=DispatchTruckPlan.Calculate(new(){["truckCount"]=1,["quantityPerTruck"]=after["requestedQuantity"]?.DeepClone(),["truckCapacity"]=after["truckCapacity"]?.DeepClone(),["orderUnit"]=Text(after,"orderUnit"),["capacityUnit"]=Text(after,"capacityUnit")});
                 if(calculation.Error!=null)return Resultado.Mal(calculation.Error);

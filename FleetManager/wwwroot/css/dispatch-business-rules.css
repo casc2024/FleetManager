@@ -23,7 +23,7 @@
 
 .approval-issue-filters{display:flex;gap:5px;flex-wrap:wrap;align-self:flex-end}.approval-issue-filters button[aria-pressed="true"]{background:#235b88;color:white}.toolbar:has(.approval-issue-filters) .date-input{min-width:225px}
 
-[data-board-company][draggable="true"]{cursor:grab}.dispatch-driver-dragging [data-board-driver],.dispatch-driver-dragging [data-board-company]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
+[data-board-vendor-fleet][draggable="true"]{cursor:grab}.dispatch-driver-dragging [data-board-driver],.dispatch-driver-dragging [data-board-vendor-fleet]{cursor:grabbing}.dispatch-drop-target{outline:2px dashed #0076bd;outline-offset:-2px;background:#e5f3fc}.dispatch-drop-target>td{background:#e5f3fc!important}
 
 .tervox-cockpit [data-job-row] .job-billing-difference{display:inline-block;white-space:nowrap;font-weight:700}
 .tervox-cockpit [data-job-row] .job-billing-difference.positive{color:#1565c0}
@@ -41,3 +41,9 @@
 .material-catalog-fields .material-catalog-check{display:flex;align-items:center;gap:9px}.material-catalog-check input{width:16px;height:16px;min-height:16px;padding:0}
 .material-catalog-dialog [data-catalog-error]{margin:0;padding:0 20px 14px}.material-catalog-dialog input,.material-catalog-dialog select{max-width:100%;min-width:0}
 @media(max-width:520px){.material-catalog-fields{grid-template-columns:1fr}}
+
+/* Vendor portal actions are also rejected by the server. */
+.vendor-fleet-portal .cockpit-tools,.vendor-fleet-portal [data-action="export"],.vendor-fleet-portal [data-action="weekly-snapshot"],.vendor-fleet-portal [data-action="portfolio-rates"],.vendor-fleet-portal [data-action="portfolio-scale-log"],.vendor-fleet-portal .dispatch-resource-tabs,.vendor-fleet-portal #bulk-jobs{display:none!important}
+
+.dispatch-fleet-driver-group{margin-bottom:12px;}
+.dispatch-fleet-driver-members{margin-left:8px;padding-left:8px;border-left:2px solid #9bcce5;}

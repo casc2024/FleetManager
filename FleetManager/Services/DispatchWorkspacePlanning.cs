@@ -53,6 +53,7 @@ public partial class DispatchWorkspaceRepository
             var job=(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@j FOR UPDATE OF j",ct,("j",target.Id))).OfType<JsonObject>().FirstOrDefault();
             string? error=null;var already=job!=null&&DispatchTruckPlan.Released(job);
             if(job==null)error="Job not found.";
+            else if(tenant?.VendorId is {} vendor&&Number(job,"vendorId")!=vendor)error="Job not found in this Vendor Fleet.";
             else if(already){results.Add(new JsonObject{["id"]=target.Id,["ok"]=true,["alreadySent"]=true});continue;}
             else if(Id(job,"revision")!=target.Revision)error="Job changed. Refresh before SEND.";
             else if(Text(job,"status")!="Assigned"||Number(job,"driverId") is not >0)error="Only Assigned jobs with a driver can be sent.";

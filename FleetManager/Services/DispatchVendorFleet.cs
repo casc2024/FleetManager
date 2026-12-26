@@ -49,14 +49,17 @@ public partial class DispatchWorkspaceRepository
         return drivers;
     }
     public async Task<Resultado> SaveFleetDriver(WorkspaceCommand request,string actor,string? ip,CancellationToken ct){
+        if(tenant?.VendorId is {} vendorScope && Number(request.Data,"vendorId")!=vendorScope)return Resultado.Mal("Select your own Vendor Fleet.");
         var input=(JsonObject)request.Data.DeepClone();input["roles"]??=new JsonArray("Driver");input["noInvite"]??=true;input["timeZone"]??="America/Chicago";
         var (data,error)=DispatchModuleUser.Parse(input);if(error!=null)return Resultado.Mal(error);
         if(!(data["roles"] as JsonArray)!.All(r=>r!.ToString() is "Driver" or "Payroll Driver"))return Resultado.Mal("Use Users to manage sign-in permissions.");
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
         var before=request.Id is >0?(await Rows(cn,tx,"SELECT (profile||jsonb_build_object('id',id_driver,'active',is_active,'name',name,'phone',phone))::text FROM dispatch.driver WHERE id_driver=@id FOR UPDATE",ct,("id",request.Id))).OfType<JsonObject>().SingleOrDefault():null;
         if(request.Id!=null&&(before==null||Id(before,"revision")!=request.Revision))return Resultado.Mal("Driver changed. Refresh Drivers before saving.");
+        if(tenant?.VendorId is {} ownVendor && before!=null && Number(before,"vendorId")!=ownVendor)return Resultado.Mal("This driver does not belong to your Vendor Fleet.");
         if(Number(before??new(),"directoryUserId") is {} linkedUser){
             var user=(await ReadModuleUsers(cn,tx,ct)).OfType<JsonObject>().SingleOrDefault(u=>Id(u)==linkedUser&&!Flag(u,"deleted"));if(user==null)return Resultado.Mal("The linked user is unavailable. Refresh Drivers.");
+            if(tenant?.VendorId is {} linkedVendor && Number(user,"vendorId")!=linkedVendor)return Resultado.Mal("The linked user does not belong to your Vendor Fleet.");
             var merged=new JsonObject();foreach(var key in new[]{"firstName","lastName","email","phone","timeZone","external","accountingId","labels","compliance","status","roles","hideRates","truckId","trailerId","vendorId","notes","address"})if(user[key]!=null)merged[key]=user[key]!.DeepClone();
             foreach(var pair in request.Data)if(pair.Key is not ("roles" or "resetAccess" or "linkDriverId" or "inviteEmail" or "inviteSms" or "noInvite"))merged[pair.Key]=pair.Value?.DeepClone();merged["noInvite"]=true;merged["inviteEmail"]=false;merged["inviteSms"]=false;
             await tx.RollbackAsync(ct);var saved=await SaveModuleUser(new((long)linkedUser,(int)Id(user,"revision"),merged),actor,ip,ct);return saved.Ok?Resultado.Bien("Driver and linked user saved.",new{id=request.Id!.Value}):saved;

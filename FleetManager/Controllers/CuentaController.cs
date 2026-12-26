@@ -50,6 +50,6 @@ public class CuentaController : Controller
     public IActionResult Yo()
     {
         var u = User.Usuario();
-        return u == null ? Unauthorized() : Json(new { u.Username, u.Name, u.Email, u.IsAdmin, u.CanQuotes, u.CanMaterialiq, u.CanDispatch,u.CompanyId,DirectoryManaged=User.HasClaim("dispatch_directory_managed","true"),CompanyName=User.FindFirst("dispatch_company_name")?.Value,DispatchAdmin=User.CanManageDispatch(),HideRates=User.HasClaim("dispatch_hide_rates","true") });
+        return u == null ? Unauthorized() : Json(new { u.Username, u.Name, u.Email, u.IsAdmin, u.CanQuotes, u.CanMaterialiq, u.CanDispatch,u.CompanyId,DirectoryManaged=User.HasClaim("dispatch_directory_managed","true"),CompanyName=User.FindFirst("dispatch_company_name")?.Value,VendorFleetId=User.VendorFleetId(),VendorFleetRestricted=User.VendorFleetId()!=null,DispatchAdmin=User.CanManageDispatch(),HideRates=User.HasClaim("dispatch_hide_rates","true") });
     }
 }

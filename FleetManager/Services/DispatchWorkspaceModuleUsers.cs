@@ -13,7 +13,20 @@ public partial class DispatchWorkspaceRepository
           WHERE entity='workspace_module_user' ORDER BY entity_id,id DESC) latest
         ORDER BY entity_id
         """,ct);
-    public async Task<JsonArray> ModuleUsers(CancellationToken ct){await using var cn=await Open(ct);var users=await ReadModuleUsers(cn,null,ct);return new JsonArray(users.OfType<JsonObject>().Where(u=>!Flag(u,"deleted")).Select(u=>u.DeepClone()).ToArray());}
+    public async Task<JsonArray> ModuleUsers(CancellationToken ct){
+        await using var cn=await Open(ct);var users=await ReadModuleUsers(cn,null,ct);var accounts=await ReadAccounts(cn,null,ct);
+        var workspaceName=Text(await ReadCompany(cn,null,ct),"company");var result=new JsonArray();
+        foreach(var stored in users.OfType<JsonObject>().Where(u=>!Flag(u,"deleted"))){
+            var row=(JsonObject)stored.DeepClone();
+            if(Number(row,"vendorId") is {} vendorId){
+                var account=accounts.OfType<JsonObject>().FirstOrDefault(a=>Id(a)==vendorId&&!Flag(a,"deleted"));
+                var name=account==null?Text(row,"vendorName"):Text(account,"name");
+                row["company"]=name!=""?name:"Vendor unavailable";
+            }else row["company"]=workspaceName!=""?workspaceName:Text(row,"company");
+            result.Add(row);
+        }
+        return result;
+    }
     public async Task<Resultado> SaveModuleUser(WorkspaceCommand request,string user,string? ip,CancellationToken ct)
     {
         var (data,error)=DispatchModuleUser.Parse(request.Data);if(error!=null)return Resultado.Mal(error);
@@ -46,6 +59,7 @@ public partial class DispatchWorkspaceRepository
             if(driverId!=null)data["linkDriverId"]=driverId;
         }
         if(await PrepareDirectoryEquipment(cn,tx,data,before,ct) is {} equipmentError)return Resultado.Mal(equipmentError);
+        if(Text(data,"vendorName")!="")data["company"]=Text(data,"vendorName");
         if(driverRole||driverId>0){
             var current=currentDriver==null?null:new JsonObject{["id"]=Id(currentDriver),["phone"]=currentDriver["phone"]?.DeepClone(),["profile"]=currentDriver.DeepClone()};
             if(!driverRole&&Text(data,"phone")==""&&current!=null)data["phone"]=Text(current,"phone");

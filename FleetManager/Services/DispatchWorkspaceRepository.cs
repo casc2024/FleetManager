@@ -174,7 +174,8 @@ public partial class DispatchWorkspaceRepository
         var before=req.Id is >0?(await Rows(cn,tx,JobSelect+" WHERE j.id_job=@id AND j.id_order=@o FOR UPDATE OF j",ct,("id",req.Id),("o",orderId))).OfType<JsonObject>().FirstOrDefault():null;
         if(req.Id is >0&&(before==null||Id(before,"revision")!=req.Revision))return Resultado.Mal("Job changed. Refresh before saving.");
         if(req.Data.Any(p=>new[]{"releasedAt","releasedBy","releaseVersion"}.Contains(p.Key)))return Resultado.Mal("Release metadata is server controlled. Use SEND.");
-        if(before==null)before=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@o AND j.id_driver IS NULL AND j.data->>'status'='Unassigned' ORDER BY j.id_job LIMIT 1 FOR UPDATE OF j",ct,("o",orderId))).OfType<JsonObject>().FirstOrDefault();
+        if(before==null)before=(await Rows(cn,tx,JobSelect+" WHERE j.id_order=@o AND j.id_driver IS NULL AND j.data->>'status'='Unassigned' AND (j.data->>'vendorId' IS NULL OR j.data->>'vendorId'=(SELECT profile->>'vendorId' FROM dispatch.driver WHERE id_driver=@driver)) ORDER BY j.id_job LIMIT 1 FOR UPDATE OF j",ct,("o",orderId),("driver",Id(req.Data,"driverId")))).OfType<JsonObject>().FirstOrDefault();
+        if(tenant?.VendorId is {} ownFleet&&(before==null||Number(before,"vendorId")!=ownFleet||req.Data.Count!=1||!req.Data.ContainsKey("driverId")))return Resultado.Mal("Only an existing job assigned to your Vendor Fleet can receive one of your drivers.");
         if(before!=null&&Number(before,"assignedCompanyId")>0)return Resultado.Mal(CompanyAssignedError);
         if(before!=null&&Number(before,"driverId")!=null&&Number(req.Data,"driverId")!=null&&Number(req.Data,"driverId")!=Number(before,"driverId"))return Resultado.Mal("Driver cannot be replaced on a recorded job. Cancel it and assign another driver.");
         if(before==null&&Text(order,"status")=="Cancelled")return Resultado.Mal("Cannot assign a cancelled order.");

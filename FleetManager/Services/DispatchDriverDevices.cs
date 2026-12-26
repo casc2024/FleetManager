@@ -19,7 +19,7 @@ public partial class DispatchWorkspaceRepository
     public async Task<Resultado> CreateDriverPairing(long driver,string user,CancellationToken ct)
     {
         await using var cn=await Open(ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
-        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@id AND is_active",ct,("id",driver))==0)return Resultado.Mal("Select an active driver.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@id AND is_active AND (@v::bigint=0 OR profile->>'vendorId'=@vendor)",ct,("id",driver),("v",tenant?.VendorId??0),("vendor",(tenant?.VendorId??0).ToString()))==0)return Resultado.Mal("Select an active driver.");
         var token=PairingCode();
         await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE id_driver=@id AND consumed_at IS NULL",ct,("id",driver));
         await Execute(cn,tx,"INSERT INTO dispatch.driver_pairing(token_hash,id_driver,expires_at,created_by) VALUES(@hash,@id,now()+interval '15 minutes',@user)",ct,("hash",HashSecret(token)),("id",driver),("user",user));

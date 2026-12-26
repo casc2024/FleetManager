@@ -7,6 +7,7 @@ namespace FleetManager.Services;
 public sealed class DispatchTenantScope(IHttpContextAccessor accessor)
 {
     readonly AsyncLocal<long?> overrideCompany=new();
+    public long? VendorId=>accessor.HttpContext?.User.VendorFleetId();
     public long CompanyId=>overrideCompany.Value??(long.TryParse(accessor.HttpContext?.User.FindFirst("dispatch_company")?.Value,out var id)?id:accessor.HttpContext?.User.Identity?.IsAuthenticated==true?1:0);
     public IDisposable Enter(long company){var old=overrideCompany.Value;overrideCompany.Value=company;return new Restore(()=>overrideCompany.Value=old);}
     sealed class Restore(Action restore):IDisposable{public void Dispose()=>restore();}
