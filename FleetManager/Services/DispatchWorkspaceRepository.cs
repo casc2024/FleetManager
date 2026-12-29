@@ -13,7 +13,8 @@ public partial class DispatchWorkspaceRepository
     readonly string connection;
     readonly int defaultGeofenceDelay;
     readonly DispatchTenantScope? tenant;
-    public DispatchWorkspaceRepository(IConfiguration cfg,DispatchTenantScope? tenant=null){this.tenant=tenant;connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);defaultGeofenceDelay=DispatchOrderForm.DefaultDelay(cfg["Dispatch:GeofenceExitDelaySeconds"]);}
+    readonly bool storeReviewEnabled;
+    public DispatchWorkspaceRepository(IConfiguration cfg,DispatchTenantScope? tenant=null){this.tenant=tenant;connection=FlotaRepositorioPostgres.ConstruirCadenaConexion(cfg);defaultGeofenceDelay=DispatchOrderForm.DefaultDelay(cfg["Dispatch:GeofenceExitDelaySeconds"]);storeReviewEnabled=cfg.GetValue<bool>("StoreReview:Enabled");}
     async Task<NpgsqlConnection> Open(CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);try{if(tenant!=null)await tenant.Apply(cn,ct);return cn;}catch{await cn.DisposeAsync();throw;}}
     async Task<NpgsqlConnection> OpenForSecret(string kind,string secret,CancellationToken ct){var cn=new NpgsqlConnection(connection);await cn.OpenAsync(ct);try{if(tenant!=null)await tenant.Apply(cn,ct,kind,secret);return cn;}catch{await cn.DisposeAsync();throw;}}
     static NpgsqlCommand Command(NpgsqlConnection cn,NpgsqlTransaction? tx,string sql,params (string Key,object? Value)[] args){var cmd=new NpgsqlCommand(sql,cn,tx);foreach(var a in args)cmd.Parameters.AddWithValue(a.Key,a.Value??DBNull.Value);return cmd;}
@@ -53,6 +54,11 @@ public partial class DispatchWorkspaceRepository
         Decorate(projects,orders,jobs,tickets);
         var materials=await ReadMaterials(cn,tx,ct);
         var configuration=await ReadConfiguration(cn,tx,ct);var accounts=await ReadAccounts(cn,tx,ct);var equipment=await ReadEquipment(cn,tx,ct);
+        if(tenant?.VendorId is {} ownVendor)foreach(var order in orders.OfType<JsonObject>()){
+            var ownJobs=jobs.OfType<JsonObject>().Where(j=>Number(j,"orderId")==Id(order)&&Number(j,"vendorId")==ownVendor).ToArray();
+            if(ownJobs.Length==0)continue;
+            var limits=order["vendorAllocationLimits"]?.DeepClone() as JsonObject??new();limits[ownVendor.ToString()]=(await ReadVendorAllocationLimit(cn,tx,order,ownVendor,ownJobs,ct)).DeepClone();order["vendorAllocationLimits"]=limits;
+        }
         await tx.CommitAsync(ct);
         await DecorateCompanyAssignments(orders,jobs,ct);
         var dispatchCompanies=await DispatchCompanies(ct);
@@ -162,7 +168,7 @@ public partial class DispatchWorkspaceRepository
             foreach(var job in activeJobs)if(await UpdateJobLoadTarget(cn,tx,job,plan.LoadsPerTruck,user,ip,ct) is {} loadError)return Resultado.Mal(loadError);
         }
         if(plan!=null&&await ReconcileTruckRooms(cn,tx,id,after,plan,user,ip,ct,before!=null&&DispatchTruckPlan.ChangedAllocationFields(before,after).Length==0) is {} roomError)return Resultado.Mal(roomError);
-        if(plan!=null)await RecalculatePlannedTotals(cn,tx,id,user,ct);
+        if(plan!=null){if(before==null||DispatchTruckPlan.ChangedAllocationFields(before,after).Length>0||Number(before,"truckCount")!=Number(after,"truckCount"))await RefreshFleetAllocationLimits(cn,tx,id,null,ct);await RecalculatePlannedTotals(cn,tx,id,user,ct);}
         await SaveZones(cn,tx,id,before,after,user,ct);
         await Audit(cn,tx,"order",id,before,after,user,ip,ct,project:(long)projectId,order:id);await RegisterSites(cn,tx,after,"order",id,user,ip,ct);await AutoCompleteOrder(cn,tx,id,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Order saved with its own rate snapshot.",new{id});
     }
@@ -202,7 +208,7 @@ public partial class DispatchWorkspaceRepository
         if(Text(order,"status")=="Cancelled"&&Text(after,"status")!="Cancelled")return Resultado.Mal("This order is cancelled. Reopen the order before updating active jobs.");
         if(before!=null&&new[]{"startAt","endAt","breakMinutes","phaseCode","phaseHours","customerRate","vendorRate","driverRate","rateType","customerRateType","vendorRateType","driverRateType","vendorRatePending","driverRatePending","status"}.Any(k=>k.EndsWith("RateType",StringComparison.Ordinal)?RateBasis(before,k[..^4])!=RateBasis(after,k[..^4]):k.EndsWith("RatePending",StringComparison.Ordinal)?Flag(before,k)!=Flag(after,k):!JsonNode.DeepEquals(before[k],after[k]))){after["workApproved"]=false;after["payableApproved"]=false;after["receivableApproved"]=false;}
         var driver=Id(after,"driverId");if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.driver WHERE id_driver=@d AND is_active",ct,("d",driver))==0)return Resultado.Mal("Select an active driver.");
-        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d AND id_job<>@j",ct,("o",orderId),("d",driver),("j",before==null?0:Id(before)))>0)return Resultado.Mal("This driver already has a job on this order.");
+        if(await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE id_order=@o AND id_driver=@d AND id_job<>@j AND data->>'status' NOT IN ('Cancelled','Completed','Declined','Ended')",ct,("o",orderId),("d",driver),("j",before==null?0:Id(before)))>0)return Resultado.Mal("This driver already has a job on this order.");
         if(await AssignmentConflict(cn,tx,order,after,before==null?0:Id(before),ct) is {} conflictError)return Resultado.Mal(conflictError);
         if(!Flag(after,"workApproved")&&(Flag(after,"payableApproved")||Flag(after,"receivableApproved")))return Resultado.Mal("Approve the job before approving payables or receivables.");
         if(Flag(after,"payableApproved")&&(Flag(after,"vendorRatePending")||Flag(after,"driverRatePending")))return Resultado.Mal("Confirm vendor and driver rates before approving payables.");
@@ -216,17 +222,20 @@ public partial class DispatchWorkspaceRepository
             await Execute(cn,tx,"DELETE FROM dispatch.planned_load WHERE id_job=@j AND id_ticket IS NULL",ct,("j",id));
             await Execute(cn,tx,"INSERT INTO dispatch.planned_load(id_job,sequence) SELECT @j,n FROM generate_series(1,@n) n ON CONFLICT DO NOTHING",ct,("j",id),("n",(int)(Number(after,"plannedLoads")??0)));
         }
+        if(tenant?.VendorId==null&&(Number(before??new(),"vendorId")!=Number(after,"vendorId")||Number(before??new(),"plannedLoads")!=Number(after,"plannedLoads")))await RefreshFleetAllocationLimits(cn,tx,orderId,new[]{(long)(Number(before??new(),"vendorId")??0),(long)(Number(after,"vendorId")??0)},ct);
         await RecalculatePlannedTotals(cn,tx,orderId,user,ct);
         await Audit(cn,tx,"job",id,before,after,user,ip,ct,project:(long?)Number(order,"projectId"),order:orderId,job:id);await AutoCompleteOrder(cn,tx,orderId,user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Job saved.",new{id});
     }
     static async Task<string?> AssignmentConflict(NpgsqlConnection cn,NpgsqlTransaction tx,JsonObject order,JsonObject after,long jobId,CancellationToken ct)
     {
-        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'driverId',j.id_driver,'day',o.workspace_data->>'serviceDate','hours',o.workspace_data->'jobTimeHours','time',COALESCE(j.data->>'scheduledStart',o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND o.status NOT IN ('Completed','Cancelled') AND j.data->>'status' NOT IN ('Declined','Completed','Cancelled','Ended') AND ((@driver::bigint>0 AND j.id_driver=@driver) OR (@truckId<>'' AND j.data->>'truckId'=@truckId) OR (@trailerId<>'' AND j.data->>'trailerId'=@trailerId) OR ((@truck<>'' AND lower(j.data->>'truck')=lower(@truck) OR @trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)) AND COALESCE(j.data->>'vendor','')=@vendor))",ct,("id",jobId),("driver",Id(after,"driverId")),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")),("truckId",Text(after,"truckId")),("trailerId",Text(after,"trailerId")),("vendor",Text(after,"vendor")));
+        var conflicts=await Rows(cn,tx,"SELECT (j.data||jsonb_build_object('id',j.id_job,'driverId',j.id_driver,'day',o.workspace_data->>'serviceDate','hours',o.workspace_data->'jobTimeHours','time',COALESCE(NULLIF(j.data->>'scheduledStart',''),NULLIF(o.workspace_data->>'scheduledStart',''),o.pickup_time,'')))::text FROM dispatch.job j JOIN dispatch.dispatch_order o ON o.id_order=j.id_order WHERE j.id_job<>@id AND o.status NOT IN ('Completed','Cancelled') AND j.data->>'status' NOT IN ('Declined','Completed','Cancelled','Ended') AND ((@driver::bigint>0 AND j.id_driver=@driver) OR (@truckId<>'' AND j.data->>'truckId'=@truckId) OR (@trailerId<>'' AND j.data->>'trailerId'=@trailerId) OR ((@truck<>'' AND lower(j.data->>'truck')=lower(@truck) OR @trailer<>'' AND lower(j.data->>'trailer')=lower(@trailer)) AND COALESCE(j.data->>'vendor','')=@vendor))",ct,("id",jobId),("driver",Id(after,"driverId")),("truck",Text(after,"truck")),("trailer",Text(after,"trailer")),("truckId",Text(after,"truckId")),("trailerId",Text(after,"trailerId")),("vendor",Text(after,"vendor")));
         DateTime Start(string date,string time)=>DateTime.TryParse(date+"T"+(time==""?"00:00":time),System.Globalization.CultureInfo.InvariantCulture,out var at)?at:DateTime.MinValue;
-        var from=Start(Text(order,"serviceDate"),Text(after,"scheduledStart"));var duration=(double)(Number(order,"jobTimeHours") is >0?Number(order,"jobTimeHours")!.Value:24);
+        var time=Text(after,"scheduledStart");if(time=="")time=Text(order,"scheduledStart");var from=Start(Text(order,"serviceDate"),time);
+        DateTime Until(DateTime start,JsonObject row,decimal? hours)=>start==DateTime.MinValue?start:(Text(row,"startAt")!=""||Text(row,"status") is "In progress" or "In Transit" or "Paused")&&Text(row,"endAt")==""?DateTime.MaxValue:hours is >0?start.AddHours((double)hours.Value):Flag(row,"running")?start.AddHours(24):start.Date.AddDays(1);
+        var until=Until(from,after,Number(order,"jobTimeHours"));
         foreach(var conflict in conflicts.OfType<JsonObject>()){
-            var other=Start(Text(conflict,"day"),Text(conflict,"time"));var otherDuration=(double)(Number(conflict,"hours") is >0?Number(conflict,"hours")!.Value:24);
-            if(from==DateTime.MinValue||other==DateTime.MinValue||from<other.AddHours(otherDuration)&&other<from.AddHours(duration))return "Driver, truck or trailer overlaps another assignment. Resolve the incompatible schedule before assigning.";
+            var other=Start(Text(conflict,"day"),Text(conflict,"time"));var otherUntil=Until(other,conflict,Number(conflict,"hours"));
+            if(from==DateTime.MinValue||other==DateTime.MinValue||from<otherUntil&&other<until)return $"Driver, truck or trailer overlaps another assignment scheduled for {Text(conflict,"day")} {Text(conflict,"time")}. Complete or unassign that work, or adjust its schedule before assigning.";
         }
         var equipment=await ReadEquipment(cn,tx,ct);
         foreach(var key in new[]{"truck","trailer"})if(Text(after,key)!=""){

@@ -47,3 +47,12 @@
 
 .dispatch-fleet-driver-group{margin-bottom:12px;}
 .dispatch-fleet-driver-members{margin-left:8px;padding-left:8px;border-left:2px solid #9bcce5;}
+
+.equipment-type-extra{border-top:1px solid #d6e2eb;background:#f7fafc;}
+.equipment-type-add{padding:0 20px 16px;}
+.equipment-type-add button{color:#1f5c96;text-decoration:underline;}
+
+/* Shared yellow treatment for Settings creation actions. */
+.tervox-cockpit :is([data-dir="new"],[data-catalog-action="new"],[data-type-action="new"],.directory-tools [data-action="new-driver"],[data-action="company-create"],[data-action="catalog-rate-new"],[data-action="catalog-equipment-new"],[data-action="account-new"],[data-action="module-user-new"],form[data-settings-create="true"] button[type="submit"],.settings-create-button){background:#ffdf00!important;color:#111!important;border:1px solid #d4b800!important;font-weight:650;}
+.tervox-cockpit :is([data-dir="new"],[data-catalog-action="new"],[data-type-action="new"],.directory-tools [data-action="new-driver"],[data-action="company-create"],[data-action="catalog-rate-new"],[data-action="catalog-equipment-new"],[data-action="account-new"],[data-action="module-user-new"],form[data-settings-create="true"] button[type="submit"],.settings-create-button):hover:not(:disabled){background:#f1cd00!important;border-color:#b99f00!important;}
+.tervox-cockpit :is([data-dir="new"],[data-catalog-action="new"],[data-type-action="new"],.directory-tools [data-action="new-driver"],[data-action="company-create"],[data-action="catalog-rate-new"],[data-action="catalog-equipment-new"],[data-action="account-new"],[data-action="module-user-new"],form[data-settings-create="true"] button[type="submit"],.settings-create-button):focus-visible{outline:2px solid #17324d;outline-offset:3px;}

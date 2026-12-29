@@ -66,9 +66,9 @@ public sealed class DispatchPushWorker(IConfiguration config, ILogger<DispatchPu
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(15));
             await send(new Message{
-                Fid=target,Notification=new Notification{Title="Nuevo trabajo asignado",Body="Dispatch te asignó un trabajo. Abre STRATA Driver para revisarlo y responder."},
+                Fid=target,Notification=new Notification{Title="Nuevo trabajo asignado",Body="Dispatch te asignó un trabajo. Abre TERVOX Driver para revisarlo y responder."},
                 Data=new Dictionary<string,string>{{"type","job_assigned"},{"deviceId",device.ToString()},{"jobId",job.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"eventId",$"assignment:{eventId}"}},
-                Android=new AndroidConfig{Priority=Priority.High,CollapseKey=$"assignment-{job}",Notification=new AndroidNotification{ChannelId="strata_dispatch",Icon="ic_strata_notification",Tag=$"assignment-{job}",Visibility=NotificationVisibility.PRIVATE}},
+                Android=new AndroidConfig{Priority=Priority.High,CollapseKey=$"assignment-{job}",Notification=new AndroidNotification{ChannelId="tervox_dispatch",Icon="ic_tervox_notification",Tag=$"assignment-{job}",Visibility=NotificationVisibility.PRIVATE}},
                 Apns=new ApnsConfig{Headers=new Dictionary<string,string>{{"apns-push-type","alert"},{"apns-priority","10"},{"apns-collapse-id",$"assignment-{job}"}},Aps=new Aps{Sound="default"}}
             },timeout.Token);success=true;
         }
@@ -124,11 +124,11 @@ public sealed class DispatchPushWorker(IConfiguration config, ILogger<DispatchPu
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
                 await send(new Message {
                     Fid=token,
-                    Notification=new Notification {Title="STRATA Driver",Body="Tienes una novedad de Dispatch. Abre la app para revisarla."},
+                    Notification=new Notification {Title="TERVOX Driver",Body="Tienes una novedad de Dispatch. Abre la app para revisarla."},
                     Data=new Dictionary<string,string>{{"sessionId",session},{"eventId",$"push:{subscription}:{latest}"}},
-                    Android=new AndroidConfig {Priority=Priority.High,CollapseKey=$"strata-{job}",
-                        Notification=new AndroidNotification {ChannelId="strata_dispatch",Icon="ic_strata_notification",Tag=$"strata-{job}",Visibility=NotificationVisibility.PRIVATE}},
-                    Apns=new ApnsConfig {Headers=new Dictionary<string,string>{{"apns-collapse-id",$"strata-{job}"},{"apns-push-type","alert"},{"apns-priority","10"}},Aps=new Aps {Sound="default"}}
+                    Android=new AndroidConfig {Priority=Priority.High,CollapseKey=$"tervox-{job}",
+                        Notification=new AndroidNotification {ChannelId="tervox_dispatch",Icon="ic_tervox_notification",Tag=$"tervox-{job}",Visibility=NotificationVisibility.PRIVATE}},
+                    Apns=new ApnsConfig {Headers=new Dictionary<string,string>{{"apns-collapse-id",$"tervox-{job}"},{"apns-push-type","alert"},{"apns-priority","10"}},Aps=new Aps {Sound="default"}}
                 },timeout.Token);
                 succeeded=true;
             }

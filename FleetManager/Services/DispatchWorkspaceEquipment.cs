@@ -19,6 +19,11 @@ public partial class DispatchWorkspaceRepository
         var before=request.Id is >0?rows.OfType<JsonObject>().SingleOrDefault(r=>Id(r)==request.Id):null;
         if(request.Id!=null&&(before==null||Number(before,"revision")!=request.Revision)||request.Id==null&&request.Revision!=0)return Resultado.Mal("Equipment changed. Refresh Equipment Management before saving.");
         if(tenant?.VendorId is {} ownVendor && before!=null && Number(before,"vendorId")!=ownVendor)return Resultado.Mal("This equipment does not belong to your Vendor Fleet.");
+        var registered=(await ReadEquipmentTypes(cn,tx,ct)).OfType<JsonObject>().SingleOrDefault(t=>CatalogKey(Text(t,"name"))==CatalogKey(Text(data,"group")));
+        var unchanged=before!=null&&Text(before,"group")==Text(data,"group");
+        if(!unchanged&&(registered!=null?Text(registered,"status")!="Active":!DispatchEquipment.Groups.Contains(Text(data,"group"))))return Resultado.Mal("Select an active registered equipment type from Settings / Equipment Types.");
+        if(registered!=null&&!unchanged&&data["capacity"]==null&&registered["defaultGrossCapacity"]!=null){data["capacity"]=registered["defaultGrossCapacity"]!.DeepClone();data["capacityUnit"]=registered["capacityUnit"]!.DeepClone();}
+        data["equipmentTypeId"]=registered?["id"]?.DeepClone()??(unchanged?before?["equipmentTypeId"]?.DeepClone():null);
         if(before!=null&&(Text(before,"ownership")!=Text(data,"ownership")||Number(before,"vendorId")!=Number(data,"vendorId")))return Resultado.Mal("Equipment ownership cannot change through an ordinary edit. An authorized transfer is required.");
         if(Text(data,"ownership")=="Internal"&&Number(data,"vendorId")!=null||Text(data,"ownership")=="External"&&Number(data,"vendorId")==null)return Resultado.Mal("Select the company or an active Vendor as the equipment owner.");
         if(before!=null&&Text(before,"number")!=Text(data,"number")&&await Scalar(cn,tx,"SELECT count(*) FROM dispatch.job WHERE data->>'truck'=@n OR data->>'trailer'=@n",ct,("n",Text(before,"number")))>0)return Resultado.Mal("Equipment used by recorded jobs cannot be renamed. Its history must be preserved.");

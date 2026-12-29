@@ -18,6 +18,9 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddAntiforgery(o=>o.HeaderName="RequestVerificationToken");
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
+    o.AddPolicy("driver-pairing",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString()??"anonymous",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
     o.AddPolicy("password-change",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"anonymous",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=5,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));

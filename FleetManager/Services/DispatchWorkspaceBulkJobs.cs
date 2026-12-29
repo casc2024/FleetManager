@@ -58,7 +58,10 @@ public partial class DispatchWorkspaceRepository
             if(Number(after,"driverId")>0&&await ApplyDriverDirectoryDefaults(cn,tx,after,req.Data??new(),before,ct) is {} directoryError)return Resultado.Mal(directoryError);
             if(await AssignmentConflict(cn,tx,order,after,Id(before),ct) is {} conflictError)return Resultado.Mal(conflictError);
         }
-        foreach(var order in changes.Select(c=>Id(c.Before,"orderId")).Distinct())await RecalculatePlannedTotals(cn,tx,order,user,ct);
+        foreach(var order in changes.Select(c=>Id(c.Before,"orderId")).Distinct()){
+            if(req.Action!="edit"||req.Data!.ContainsKey("vendor")||req.Data.ContainsKey("requestedQuantity"))await RefreshFleetAllocationLimits(cn,tx,order,changes.Where(c=>Id(c.Before,"orderId")==order).SelectMany(c=>new[]{(long)(Number(c.Before,"vendorId")??0),(long)(Number(c.After,"vendorId")??0)}),ct);
+            await RecalculatePlannedTotals(cn,tx,order,user,ct);
+        }
         await tx.CommitAsync(ct);return Resultado.Bien($"{changes.Count} job(s) updated. Previous assignments and changes remain in history.");
     }
 }

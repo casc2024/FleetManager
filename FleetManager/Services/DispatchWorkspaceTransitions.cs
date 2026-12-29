@@ -30,6 +30,7 @@ public partial class DispatchWorkspaceRepository
         if(next=="Completed")patch["endAt"]=DateTimeOffset.UtcNow.ToString("O");
         var after=Merge("job",before,patch);if(Validate("job",after) is {} error)return Resultado.Mal(error);
         await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,id_driver=CASE WHEN @clear THEN NULL ELSE id_driver END,is_legacy=false,token=CASE WHEN @revoke THEN @token ELSE token END,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("clear",next=="Unassigned"),("revoke",next is "Unassigned" or "Cancelled"),("token",Guid.NewGuid().ToString("N")),("u",user),("j",id));
+        if(tenant?.VendorId==null&&(next=="Cancelled"||Number(before,"vendorId")!=Number(after,"vendorId")))await RefreshFleetAllocationLimits(cn,tx,Id(before,"orderId"),new[]{(long)(Number(before,"vendorId")??0),(long)(Number(after,"vendorId")??0)},ct);
         await Audit(cn,tx,"job",id,before,after,user,ip,ct,order:Id(before,"orderId"),job:id);await RecalculatePlannedTotals(cn,tx,Id(before,"orderId"),user,ct);await AutoCompleteOrder(cn,tx,Id(before,"orderId"),user,ip,ct);await tx.CommitAsync(ct);return Resultado.Bien("Job status updated and dispatcher action recorded.");
     }
     public async Task<Resultado> AddPlannedLoad(long id,WorkspaceCommand req,string user,string? ip,CancellationToken ct)

@@ -18,6 +18,8 @@ public static class DispatchVendorPortalAccess
         var tickets=new JsonArray(Array(state,"tickets").OfType<JsonObject>().Where(t=>jobIds.Contains(Number(t,"jobId"))).Select(t=>(JsonNode)Pick(t,"id","jobId","orderId","loadNo","ticketNumber","truck","netTons","grossLb","tareLb","netLb","status","hasPhoto","revision","createdAt")).ToArray());
         foreach(var order in orders.OfType<JsonObject>()){
             var own=jobs.OfType<JsonObject>().Where(j=>Number(j,"orderId")==Number(order,"id")&&Text(j,"status")!="Cancelled").ToArray();var first=own.FirstOrDefault();
+            var source=Array(state,"orders").OfType<JsonObject>().Single(o=>Number(o,"id")==Number(order,"id"));var limit=DispatchWorkspaceRepository.VendorAllocationLimit(source,vendor,originalJobs.Where(j=>Number(j,"orderId")==Number(order,"id")));
+            order["allocatedLoads"]=limit["loads"]?.DeepClone();order["allocatedQuantity"]=limit["quantity"]?.DeepClone();
             order["truckCount"]=own.Length;order["quantityPerTruck"]=first?["requestedQuantity"]?.DeepClone();order["requestedLoads"]=own.Sum(j=>Number(j,"plannedLoads")??0);
             order["requestedTons"]=own.Sum(j=>Text(j,"orderUnit")=="ton"?Number(j,"requestedQuantity")??0:Text(j,"orderUnit")=="load"&&Text(j,"capacityUnit")=="ton"?(Number(j,"plannedLoads")??0)*(Number(j,"truckCapacity")??0):0);
         }
@@ -26,7 +28,7 @@ public static class DispatchVendorPortalAccess
         return new(){["projects"]=new JsonArray(),["orders"]=orders,["jobs"]=jobs,["tickets"]=tickets,["drivers"]=Drivers(Array(state,"drivers"),vendor),["equipment"]=Equipment(Array(state,"equipment"),vendor),["locations"]=new JsonArray(),["materials"]=new JsonArray(),["accounts"]=new JsonArray(new JsonObject{["id"]=vendor,["name"]=name,["type"]="Vendor",["fleetProfile"]=true,["status"]="Active"}),["configuration"]=new JsonObject(),["dispatchCompanies"]=new JsonArray()};
     }
     static JsonArray Drivers(JsonArray rows,long vendor)=>new(rows.OfType<JsonObject>().Where(d=>Number(d,"vendorId")==vendor).Select(d=>(JsonNode)Pick(d,"id","revision","name","firstName","lastName","email","phone","timeZone","active","status","dispatchEligible","eligibilityReason","truckId","truck","truckType","trailerId","trailer","vendorId","vendorName","external","compliance","labels","createdAt")).ToArray());
-    static JsonArray Equipment(JsonArray rows,long vendor)=>new(rows.OfType<JsonObject>().Where(e=>Number(e,"vendorId")==vendor).Select(e=>(JsonNode)Pick(e,"id","revision","number","kind","group","status","ownership","ownershipVerified","vendorId","vendorName","capacity","capacityUnit","homeBase","licensePlate","external","accountingId","labels","compliance")).ToArray());
+    static JsonArray Equipment(JsonArray rows,long vendor)=>new(rows.OfType<JsonObject>().Where(e=>Number(e,"vendorId")==vendor).Select(e=>(JsonNode)Pick(e,"id","revision","number","kind","group","status","ownership","ownershipVerified","vendorId","vendorName","capacity","capacityUnit","equipmentTypeId","homeBase","licensePlate","external","accountingId","labels","compliance")).ToArray());
     static async Task<bool> Belongs(NpgsqlConnection cn,long company,long vendor,string table,string idColumn,long id,string ownership,CancellationToken ct){
         if(id<=0)return false;await using var cmd=new NpgsqlCommand($"SELECT EXISTS(SELECT 1 FROM dispatch.{table} WHERE company_id=@c AND {idColumn}=@id AND {ownership}=@v)",cn);
         cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("v",vendor.ToString());return (bool)(await cmd.ExecuteScalarAsync(ct))!;
@@ -49,6 +51,10 @@ public static class DispatchVendorPortalAccess
             if(relative is "materials" or "notifications"){await ctx.Response.WriteAsJsonAsync(new JsonArray(),ct);return;}
             if(relative=="accounts"){await ctx.Response.WriteAsJsonAsync(new JsonArray(WithId(Pick(fleet,"name","type","fleetProfile","status"),vendor)),ct);return;}
             if(relative=="company-settings"){await ctx.Response.WriteAsJsonAsync(new{company=name,timezone=Text(profile,"timeZone"),currency="USD"},ct);return;}
+            if(relative=="equipment-types"){
+                var types=await RowsForTypes();await ctx.Response.WriteAsJsonAsync(types,ct);return;
+                async Task<JsonArray> RowsForTypes(){await using var cmd=new NpgsqlCommand("SELECT DISTINCT ON(entity_id) ((detail::jsonb->'after')||jsonb_build_object('id',entity_id))::text FROM dispatch.change_log WHERE company_id=@c AND entity='workspace_equipment_type' ORDER BY entity_id,id DESC",cn);cmd.Parameters.AddWithValue("c",company);await using var reader=await cmd.ExecuteReaderAsync(ct);var result=new JsonArray();while(await reader.ReadAsync(ct))result.Add(Pick(JsonNode.Parse(reader.GetString(0))!.AsObject(),"id","name","status","defaultGrossCapacity","capacityUnit"));return result;}
+            }
             if(relative is "state" or "module-users" or "fleet-drivers" or "equipment"){
                 var original=ctx.Response.Body;await using var buffer=new MemoryStream();ctx.Response.Body=buffer;
                 try{await next(ctx);buffer.Position=0;
@@ -75,7 +81,7 @@ public static class DispatchVendorPortalAccess
         if(ctx.Request.ContentLength>65536){ctx.Response.StatusCode=413;return;}
         ctx.Request.EnableBuffering();JsonObject body;try{body=(await JsonNode.ParseAsync(ctx.Request.Body,cancellationToken:ct))!.AsObject();}catch(Exception ex)when(ex is System.Text.Json.JsonException or InvalidOperationException or NullReferenceException){ctx.Response.StatusCode=400;return;}finally{ctx.Request.Body.Position=0;}
         if(relative is "fleet-drivers" or "equipment" && body["data"] is JsonObject record && Number(record,"vendorId")==vendor){
-            var fields=relative=="fleet-drivers"?new[]{"vendorId","firstName","lastName","email","phone","timeZone","truckId","trailerId","external","compliance","labels","address","notes","status","roles","inviteEmail","inviteSms","noInvite"}:new[]{"vendorId","ownership","number","kind","group","status","capacity","capacityUnit","homeBase","licensePlate","external","accountingId","zone","labels","compliance","notes","share"};
+            var fields=relative=="fleet-drivers"?new[]{"vendorId","firstName","lastName","email","phone","timeZone","truckId","trailerId","external","compliance","labels","address","notes","status","roles","inviteEmail","inviteSms","noInvite"}:new[]{"vendorId","ownership","number","kind","group","status","capacity","capacityUnit","homeBase","licensePlate","external","accountingId","zone","labels","compliance","notes","share","equipmentTypeId"};
             if(record.Any(p=>!fields.Contains(p.Key))){await Denied(ctx);return;}
             var id=Number(body,"id");var own=id==null;
             if(id is >0 && id==decimal.Truncate(id.Value)){
@@ -91,7 +97,7 @@ public static class DispatchVendorPortalAccess
             if((bool)(await parent.ExecuteScalarAsync(ct))!&&await Belongs(cn,company,vendor,"driver","id_driver",(long)driver,"profile->>'vendorId'",ct)){await next(ctx);return;}
         }
         var planning=Regex.Match(relative,@"^order/(\d+)/vendor-planning$");
-        if(planning.Success&&body["data"] is JsonObject plan&&plan.Count==2&&plan.All(p=>p.Key is "truckCount" or "quantityPerTruck")){
+        if(planning.Success&&body["data"] is JsonObject plan&&plan.ContainsKey("truckCount")&&plan.ContainsKey("quantityPerTruck")&&plan.All(p=>p.Key is "truckCount" or "quantityPerTruck" or "quantities")){
             await using var order=new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM dispatch.job WHERE company_id=@c AND id_order=@o AND data->>'vendorId'=@v)",cn);order.Parameters.AddWithValue("c",company);order.Parameters.AddWithValue("o",long.Parse(planning.Groups[1].Value));order.Parameters.AddWithValue("v",vendor.ToString());if((bool)(await order.ExecuteScalarAsync(ct))!){await next(ctx);return;}
         }
         if(relative=="jobs/send"&&body["jobs"] is JsonArray targets&&targets.Count is >0 and <=100&&Text(body,"action")=="send"&&body.All(p=>p.Key is "jobs" or "action")){

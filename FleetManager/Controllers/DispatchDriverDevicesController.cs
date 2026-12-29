@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using FleetManager.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 namespace FleetManager.Controllers;
 
 [AllowAnonymous][ApiController][Route("api/dispatch/workspace/driver-device")]
@@ -23,7 +24,7 @@ public class DispatchDriverDevicesController(DispatchWorkspaceRepository repo,IL
     [HttpGet("/dispatch-driver-connect/{token}")]
     public IActionResult PairingHelp(string token)=>View("~/Views/Dispatch/DriverPairing.cshtml");
     string Credential()=>Request.Headers.Authorization.ToString() is var h&&h.StartsWith("Bearer ",StringComparison.Ordinal)?h[7..]:"";
-    [HttpPost("pair")][RequestSizeLimit(1024)]
+    [HttpPost("pair")][RequestSizeLimit(1024)][EnableRateLimiting("driver-pairing")]
     public async Task<IActionResult> Pair(DriverPairExchange req,CancellationToken ct)
     {
         try{var result=await repo.ExchangeDriverPairing(req,ct);return result==null?Unauthorized(new{mensaje="The activation code is invalid, expired, replaced by a newer code, or already used. Ask Dispatch for a new code."}):Ok(result);}

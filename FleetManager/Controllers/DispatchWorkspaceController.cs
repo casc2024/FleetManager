@@ -21,6 +21,7 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         try{var value=await action();return value is Resultado r&&!r.Ok?BadRequest(r):Json(value);}
         catch(DispatchSchemaUpgradeRequiredException e){logger.LogWarning("Order planning upgrade unavailable. Reference {Reference}; cause {Cause}",HttpContext.TraceIdentifier,e.InnerException is PostgresException pg?pg.SqlState:e.GetType().Name);return StatusCode(503,new{mensaje=e.Message,reference=HttpContext.TraceIdentifier});}
         catch(PostgresException e) when(e.SqlState is "42P01" or "42703"){return StatusCode(503,new{mensaje="Dispatch upgrade is not installed. Run db/dispatch_v45.sql, db/dispatch_v47.sql, db/dispatch_driver_profiles.sql, db/dispatch_mobile_notifications.sql, db/dispatch_assignment_notifications.sql and finally db/dispatch_business_rules_v1.sql after db/dispatch_esquema.sql, then db/dispatch_v17_directory.sql and db/dispatch_vendor_fleet_v18.sql."});}
+        catch(PostgresException e) when(e.SqlState=="23505"&&e.ConstraintName=="job_id_order_id_driver_key"){return StatusCode(503,new{mensaje="The Dispatch assignment upgrade is required to reassign drivers with closed jobs. Apply db/dispatch_job_active_assignment_v19.sql."});}
         catch(PostgresException e) when(e.SqlState is "23505" or "40001"){return Conflict(new{mensaje="Another user changed this record. Refresh and try again."});}
         catch(PostgresException e) when(e.SqlState is "22001" or "22003" or "23514"){return BadRequest(new{mensaje="One or more values are outside the allowed range."});}
         catch(Exception e)when(e is not OperationCanceledException){logger.LogError("Dispatch request failed. Reference {Reference}; type {Type}; SQL state {State}",HttpContext.TraceIdentifier,e.GetType().Name,(e as PostgresException)?.SqlState);return StatusCode(500,new{mensaje="Dispatch could not complete this request. Reference: "+HttpContext.TraceIdentifier,reference=HttpContext.TraceIdentifier});}
@@ -53,6 +54,11 @@ public partial class DispatchWorkspaceController(DispatchWorkspaceRepository rep
         return Run(async()=>await repo.SaveMaterialType(request,U(),HttpContext.Ip(),ct));
     }
     [HttpGet("materials")]public Task<IActionResult> Materials(CancellationToken ct)=>Run(async()=>await repo.Materials(ct));
+    [HttpGet("equipment-types")]public Task<IActionResult> EquipmentTypes(CancellationToken ct)=>Run(async()=>await repo.EquipmentTypes(ct));
+    [HttpPost("equipment-types")]public Task<IActionResult> SaveEquipmentType([FromBody]WorkspaceCommand request,CancellationToken ct){
+        if(!User.CanManageDispatch())return Task.FromResult<IActionResult>(StatusCode(403,new{mensaje="Only company administrators can manage equipment types."}));
+        return Run(async()=>await repo.SaveEquipmentType(request,U(),HttpContext.Ip(),ct));
+    }
     [HttpGet("equipment")]public Task<IActionResult> Equipment(CancellationToken ct)=>Run(async()=>await repo.Equipment(ct));
     [HttpGet("configuration")]public Task<IActionResult> Configuration(CancellationToken ct)=>Run(async()=>await repo.Configuration(ct));
     [HttpPost("configuration")]public Task<IActionResult> SaveConfiguration([FromBody]WorkspaceCommand request,CancellationToken ct)

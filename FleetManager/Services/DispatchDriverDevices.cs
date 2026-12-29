@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FleetManager.Models;
 using Npgsql;
+using static FleetManager.Models.DispatchWorkspaceRules;
 namespace FleetManager.Services;
 
 public sealed record DriverPairExchange(string PairingToken,Guid InstallationId,string Platform);
@@ -31,13 +32,16 @@ public partial class DispatchWorkspaceRepository
         if(Regex.IsMatch(code,"^[0-9A-F]{64}$"))code=code.ToLowerInvariant(); // Existing native activation/OTP credentials.
         if(req.InstallationId==Guid.Empty||req.Platform is not ("android" or "ios" or "web")||!Regex.IsMatch(code,"^(?:[0-9A-Z]{12}|[0-9a-f]{64})$"))return null;
         await using var cn=await OpenForSecret("pairing",HashSecret(code),ct);await using var tx=await cn.BeginTransactionAsync(ct);await Lock(cn,tx,ct);
-        var driver=await Scalar(cn,tx,"SELECT COALESCE((SELECT p.id_driver FROM dispatch.driver_pairing p JOIN dispatch.driver d USING(id_driver) WHERE token_hash=@hash AND consumed_at IS NULL AND expires_at>now() AND d.is_active FOR UPDATE OF p),0)",ct,("hash",HashSecret(code)));
-        if(driver==0)return null;
+        var pairing=(await Rows(cn,tx,"SELECT jsonb_build_object('driver',p.id_driver,'review',COALESCE((to_jsonb(p)->>'is_store_review')::boolean,false))::text FROM dispatch.driver_pairing p JOIN dispatch.driver d USING(id_driver) WHERE token_hash=@hash AND consumed_at IS NULL AND expires_at>now() AND d.is_active FOR UPDATE OF p",ct,("hash",HashSecret(code)))).OfType<JsonObject>().FirstOrDefault();
+        if(pairing==null)return null;
+        var driver=Id(pairing,"driver");var review=Flag(pairing,"review");
+        if(review&&(!storeReviewEnabled||!await IsStoreReviewDriver(cn,tx,driver,ct)))return null;
         if(req.Platform=="web")await EnsureDriverWebPlatform(cn,tx,ct);
         var id=Guid.NewGuid();var credential=Secret();
         await Execute(cn,tx,"UPDATE dispatch.driver_device SET revoked_at=now(),registration_token=NULL WHERE installation_id=@install AND revoked_at IS NULL",ct,("install",req.InstallationId));
         await Execute(cn,tx,"INSERT INTO dispatch.driver_device(id_device,installation_id,id_driver,credential_hash,platform) VALUES(@id,@install,@driver,@hash,@platform)",ct,("id",id),("install",req.InstallationId),("driver",driver),("hash",HashSecret(credential)),("platform",req.Platform));
-        await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE token_hash=@hash",ct,("hash",HashSecret(code)));
+        if(!review)await Execute(cn,tx,"UPDATE dispatch.driver_pairing SET consumed_at=now() WHERE token_hash=@hash",ct,("hash",HashSecret(code)));
+        if(review)await EnsureStoreReviewJob(cn,tx,driver,ct);
         var name=(await Rows(cn,tx,"SELECT jsonb_build_object('name',name)::text FROM dispatch.driver WHERE id_driver=@id",ct,("id",driver))).OfType<JsonObject>().Single()["name"]!.ToString();
         await tx.CommitAsync(ct);return new(){["deviceId"]=id.ToString(),["deviceToken"]=credential,["driverId"]=driver,["driverName"]=name};
     }
