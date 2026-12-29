@@ -51,18 +51,38 @@ public partial class DispatchWorkspaceRepository
         if(total+trucks>100)return Resultado.Mal("The complete order cannot exceed 100 trucks.");
         var otherLoads=await Scalar(cn,tx,"SELECT COALESCE(sum((data->>'plannedLoads')::int),0) FROM dispatch.job WHERE id_order=@o AND data->>'status'<>'Cancelled' AND COALESCE(data->>'vendorId','')<>@v",ct,("o",orderId),("v",vendor.ToString()));
         if(otherLoads+totalLoads>10000)return Resultado.Mal("The complete order cannot exceed 10,000 planned loads.");
-        var removals=active.Where(j=>Text(j,"status")=="Unassigned"&&Number(j,"driverId")==null&&Text(j,"startAt")==""&&Text(j,"releasedAt")=="").OrderByDescending(j=>Id(j)).Take(Math.Max(0,active.Count-trucks)).ToArray();
-        if(active.Count>trucks&&removals.Length!=active.Count-trucks)return Resultado.Mal("Only empty jobs in your Vendor Fleet can be removed. Unassign drivers first.");
+        // Reducing a plan removes unused slots, not actual driver jobs. Preserve
+        // execution/assignment history even if a driver was later unassigned.
+        var unusedIds=(await Rows(cn,tx,"""
+            SELECT jsonb_build_object('id',j.id_job)::text FROM dispatch.job j
+            WHERE j.id_order=@o AND j.data->>'vendorId'=@v AND j.id_driver IS NULL
+              AND j.data->>'status'='Unassigned'
+              AND COALESCE(j.data->>'startAt','')='' AND COALESCE(j.data->>'endAt','')=''
+              AND COALESCE(j.data->>'releasedAt','')=''
+              AND NOT EXISTS(SELECT 1 FROM dispatch.fleet_dispatch_assignment f WHERE f.job_id=j.id_job)
+              AND NOT EXISTS(SELECT 1 FROM dispatch.ticket t WHERE t.id_job=j.id_job)
+              AND NOT EXISTS(SELECT 1 FROM dispatch.message m WHERE m.id_job=j.id_job)
+              AND NOT EXISTS(SELECT 1 FROM dispatch.location l WHERE l.id_job=j.id_job)
+              AND NOT EXISTS(SELECT 1 FROM dispatch.driver_assignment_event e WHERE e.id_job=j.id_job)
+              AND NOT EXISTS(SELECT 1 FROM dispatch.change_log h WHERE h.entity='workspace_job' AND h.entity_id=j.id_job
+                  AND (COALESCE(h.detail::jsonb->'before'->>'driverId','') NOT IN ('','0')
+                    OR COALESCE(h.detail::jsonb->'after'->>'driverId','') NOT IN ('','0')))
+            """,ct,("o",orderId),("v",vendor.ToString()))).OfType<JsonObject>().Select(j=>Id(j)).ToHashSet();
+        var removals=active.Where(j=>unusedIds.Contains(Id(j))).OrderByDescending(j=>Id(j)).Take(Math.Max(0,active.Count-trucks)).ToArray();
+        if(active.Count>trucks&&removals.Length!=active.Count-trucks)return Resultado.Mal("Only unused planning slots can be removed. Assigned, released or historical jobs must be preserved.");
         var retained=active.Except(removals).ToArray();
         foreach(var job in active){
             var occupied=await Scalar(cn,tx,"SELECT GREATEST(count(*),COALESCE(max(load_no),0)) FROM dispatch.ticket WHERE id_job=@j AND status<>'Voided'",ct,("j",Id(job)));
             if(removals.Contains(job)&&occupied>0||!removals.Contains(job)&&plans[Array.IndexOf(retained,job)].LoadsPerTruck<occupied)return Resultado.Mal("The allocation must preserve existing tickets and their load sequence.");
         }
         foreach(var before in removals){
-            var after=Merge("job",before,new(){["status"]="Cancelled"});await Execute(cn,tx,"UPDATE dispatch.job SET data=@d::jsonb,token=@t,revision=revision+1,updated_at=clock_timestamp(),updated_by=@u WHERE id_job=@j",ct,("d",after.ToJsonString()),("t",Guid.NewGuid().ToString("N")),("u",actor),("j",Id(before)));await Audit(cn,tx,"job",Id(before),before,after,actor,ip,ct,order:orderId,job:Id(before));active.Remove(before);
+            await Audit(cn,tx,"job",Id(before),before,null,actor,ip,ct,order:orderId,job:Id(before));
+            await Execute(cn,tx,"DELETE FROM dispatch.job WHERE id_job=@j AND id_order=@o AND data->>'vendorId'=@v",ct,("j",Id(before)),("o",orderId),("v",vendor.ToString()));
+            active.Remove(before);
         }
         while(active.Count<trucks){
             var after=Merge("job",template,new(){["driverId"]=null,["status"]="Unassigned",["truckId"]=null,["trailerId"]=null,["truck"]="",["trailer"]="",["vendorId"]=vendor,["vendor"]=Text(template,"vendor"),["startAt"]=null,["endAt"]=null,["releasedAt"]=null,["releasedBy"]=null,["workApproved"]=false,["payableApproved"]=false,["receivableApproved"]=false,["phaseHours"]=new JsonArray(),["breakMinutes"]=0,["pauseMinutes"]=0,["pausedAt"]=null,["releaseVersion"]=0});
+            after["historicalSnapshot"]=null;after["equipmentId"]=null;after["carrierAccountId"]=null;
             var id=await Scalar(cn,tx,"INSERT INTO dispatch.job(id_order,id_driver,token,data,is_legacy,created_by,updated_by) VALUES(@o,NULL,@t,@d::jsonb,false,@u,@u) RETURNING id_job",ct,("o",orderId),("t",Guid.NewGuid().ToString("N")),("d",after.ToJsonString()),("u",actor));
             await Audit(cn,tx,"job",id,null,after,actor,ip,ct,order:orderId,job:id);after["id"]=id;active.Add(after);
         }
